@@ -8593,10 +8593,16 @@ export interface Calls {
   };
   /**
    * Waits for a device-code sign-in to finish, asking at the interval the server says until it expires
-   * (`authorization_expired`); the profiles are read again. Cancelled with the call.
+   * (`authorization_expired`); the profiles are read again. Cancelled with the call. A client that kept the attempt
+   * over a restart gives what `begin` answered (`expires_at`, `interval`), which this core has not seen.
    */
   "models.signIn.wait": {
-    params: { workspace: string; attempt: string };
+    params: {
+      workspace: string;
+      attempt: string;
+      expires_at?: string;
+      interval?: number;
+    };
     result: ModelProfile;
   };
   /** Finishes a sign-in with the code (or the whole address) the page handed back; the profiles are read again. */

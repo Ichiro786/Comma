@@ -1134,6 +1134,29 @@ describe("Settings › Model & API", () => {
     expect(shown().profiles?.map((p) => p.id)).toEqual(["profile-codex"]);
   });
 
+  it("goes on waiting for a sign-in an earlier run of the app began", async () => {
+    const t = setup({ profiles: [] });
+    t.api.on("POST", `${profilesPath}/oauth/attempt-kept`, () => {
+      t.state.profiles.push(codex);
+      return json(200, codex);
+    });
+    t.watch({ topic: "models", prefer: WS });
+    await t.time.pass(100);
+    const unknown = expect(
+      t.client.call("models.signIn.wait", { workspace: WS, attempt: "attempt-kept" })
+    ).rejects.toMatchObject({ message: "no such sign-in" });
+    await t.time.pass(100);
+    await unknown;
+    const waited = t.client.call("models.signIn.wait", {
+      workspace: WS,
+      attempt: "attempt-kept",
+      expires_at: new Date(t.time.now() + 600_000).toISOString(),
+      interval: 5,
+    });
+    await t.time.pass(5_100, 100);
+    await expect(waited).resolves.toMatchObject({ id: "profile-codex" });
+  });
+
   it("reloads lent agent-models after subscription callback and device reauthorization", async () => {
     const t = setup({ profiles: [structuredClone(codex)] });
     t.api.on("POST", `${profilesPath}/oauth`, {

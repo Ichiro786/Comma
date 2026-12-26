@@ -3,20 +3,22 @@ package surf.comma.android.ui.composer
 import kotlin.math.min
 
 /** The entries of the attachment panel, top to bottom. */
-enum class AttachEntry { CAMERA, PHOTOS, FILES }
+enum class AttachEntry { CAMERA, PHOTOS, FILES, MODEL }
 
 /**
  * What the attachment panel shows for the free attachment slots, free of Android types.
- * With no slot left every entry is disabled and a header explains why.
+ * With no slot left the attachments are disabled and a header explains why. [model]: this composer's chat has a model
+ * to choose, the panel's last row.
  */
-data class AttachMenuState(val remaining: Int, val max: Int) {
+data class AttachMenuState(val remaining: Int, val max: Int, val model: Boolean = false) {
     val full: Boolean get() = remaining <= 0
-    val entries: List<AttachEntry> get() = AttachEntry.entries
+    val entries: List<AttachEntry> get() = AttachEntry.entries.filter { it != AttachEntry.MODEL || model }
 
-    fun enabled(entry: AttachEntry): Boolean = !full
+    fun enabled(entry: AttachEntry): Boolean = entry == AttachEntry.MODEL || !full
 
     companion object {
-        fun of(model: ComposerModel) = AttachMenuState(model.remainingSlots, model.maxAttachments)
+        fun of(model: ComposerModel, choosesModel: Boolean = false) =
+            AttachMenuState(model.remainingSlots, model.maxAttachments, choosesModel)
     }
 }
 

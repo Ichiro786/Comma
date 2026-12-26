@@ -40,6 +40,7 @@
     <string name="composer_attach_camera">Camera</string>
     <string name="composer_attach_photos">Photos</string>
     <string name="composer_attach_files">Files</string>
+    <string name="composer_attach_model">Model</string>
     <plurals name="composer_attach_full">
         <item quantity="one">%1$d file added. Remove it to add another.</item>
         <item quantity="other">All %1$d files added. Remove one to add more.</item>

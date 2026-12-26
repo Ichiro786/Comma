@@ -561,15 +561,13 @@ export class Models {
             ...(version ? { version } : {}),
           }).pipe(
             Effect.tap((attempt) =>
-              Effect.sync(() => {
-                if (this.#signIns.size >= MAX_SIGN_INS)
-                  this.#signIns.delete(this.#signIns.keys().next().value!);
-                this.#signIns.set(attempt.id, {
+              Effect.sync(() =>
+                this.#rememberSignIn(attempt.id, {
                   workspace,
                   expiresAt: Date.parse(attempt.expires_at),
                   interval: attempt.interval ?? 5,
-                });
-              })
+                })
+              )
             ),
             Effect.map((attempt): SubscriptionSignIn => attempt)
           );
@@ -580,6 +578,18 @@ export class Models {
         run: (p) => {
           const workspace = params.string(p, "workspace");
           const attempt = params.string(p, "attempt");
+          const expires = params.optional(p, "expires_at");
+          if (expires && !this.#signIns.has(attempt)) {
+            const expiresAt = Date.parse(expires);
+            if (Number.isNaN(expiresAt))
+              throw CoreError.invalid("expires_at is not a time");
+            const interval = Number((p as { interval?: unknown }).interval ?? 5);
+            this.#rememberSignIn(attempt, {
+              workspace,
+              expiresAt,
+              interval: interval >= 5 ? interval : 5,
+            });
+          }
           return this.#waitSignIn(workspace, attempt);
         },
       },
@@ -1259,6 +1269,12 @@ export class Models {
       }
       return null;
     });
+  }
+
+  #rememberSignIn(id: string, signIn: SignIn): void {
+    if (this.#signIns.size >= MAX_SIGN_INS)
+      this.#signIns.delete(this.#signIns.keys().next().value!);
+    this.#signIns.set(id, signIn);
   }
 
   /** Asks about a device-code sign-in at the interval the server says, until it is done or expires. */

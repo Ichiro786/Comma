@@ -29,7 +29,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The menu "+" opens: a rounded card of rows (camera, photos, files), each an icon and a
+ * The menu "+" opens: a rounded card of rows (camera, photos, files, and the model where the chat has one), each an icon and a
  * label, floating just above the composer's leading edge. The view itself is a full-size
  * transparent layer, so a tap anywhere outside the card closes the menu; the keyboard, if up,
  * stays where it is and nothing underneath moves.
@@ -199,7 +199,7 @@ internal class AttachMenuView(
 
     /** The row under a sliding finger is the pressed one, with a tick as it changes. */
     fun slide(rawX: Float, rawY: Float) {
-        val over = if (shown) rows.entries.firstOrNull { (_, row) -> row.isEnabled && row.holds(rawX, rawY) } else null
+        val over = if (shown) rows.entries.firstOrNull { (_, row) -> row.isEnabled && row.visibility == VISIBLE && row.holds(rawX, rawY) } else null
         if (over?.key == slidOver) return
         slidOver?.let { rows[it]?.isPressed = false }
         slidOver = over?.key
@@ -264,6 +264,7 @@ internal class AttachMenuView(
         header.visibility = if (value.full) VISIBLE else GONE
         header.text = resources.getQuantityString(R.plurals.composer_attach_full, value.max, value.max)
         rows.forEach { (entry, row) ->
+            row.visibility = if (entry in value.entries) VISIBLE else GONE
             val enabled = value.enabled(entry)
             row.isEnabled = enabled
             row.alpha = if (enabled) 1f else DISABLED_ALPHA
@@ -333,6 +334,7 @@ internal class AttachMenuView(
             AttachEntry.CAMERA -> R.drawable.ic_composer_camera to R.string.composer_attach_camera
             AttachEntry.PHOTOS -> R.drawable.ic_composer_photo to R.string.composer_attach_photos
             AttachEntry.FILES -> R.drawable.ic_composer_file to R.string.composer_attach_files
+            AttachEntry.MODEL -> R.drawable.ic_settings_sparkles to R.string.composer_attach_model
         }
         contentDescription = context.getString(label)
         setOnClickListener { if (isEnabled) onEntry(entry) }

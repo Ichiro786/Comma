@@ -41,6 +41,7 @@
     <string name="composer_attach_camera">相机</string>
     <string name="composer_attach_photos">相册</string>
     <string name="composer_attach_files">文件</string>
+    <string name="composer_attach_model">模型</string>
     <plurals name="composer_attach_full">
         <item quantity="other">已添加 %1$d 个附件，达到上限</item>
     </plurals>

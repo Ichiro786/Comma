@@ -1087,6 +1087,14 @@ class LiveChatScreen(
             showReply()
         }
         composer.onAttachmentsAdded = draft::add
+        // A Task keeps the model it started with.
+        if (!embedded) composer.onChooseModel = {
+            repository.workspaceScope(owner.lifecycleScope)?.let {
+                surf.comma.android.settings.desktop.ModelSheet(activity, it) {
+                    surf.comma.android.settings.SettingsActivity.startModels(activity)
+                }.show()
+            }
+        }
         composer.onAttachmentRemoved = draft::remove
         composer.onAttachmentRetry = draft::retry
         composer.onQuestionImagesPicked = questionImages::add

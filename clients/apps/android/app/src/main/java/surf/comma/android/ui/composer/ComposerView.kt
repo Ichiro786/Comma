@@ -122,6 +122,13 @@ class ComposerView @JvmOverloads constructor(
      */
     var onImeOffset: ((Float) -> Unit)? = null
 
+    /** Opens the chat's model choice from the plus menu; null leaves that row out. */
+    var onChooseModel: (() -> Unit)? = null
+        set(value) {
+            field = value
+            menu.bind(AttachMenuState.of(model, value != null))
+        }
+
     /** New files were attached; start uploading them and report back with [setAttachmentState]. */
     var onAttachmentsAdded: ((List<ComposerAttachment>) -> Unit)? = null
 
@@ -407,6 +414,7 @@ class ComposerView @JvmOverloads constructor(
             AttachEntry.CAMERA -> launchCamera()
             AttachEntry.PHOTOS -> launchPhotos()
             AttachEntry.FILES -> launchFiles()
+            AttachEntry.MODEL -> onChooseModel?.invoke()
         }
     }, onDismiss = { closeMenu() })
 
@@ -717,7 +725,7 @@ class ComposerView @JvmOverloads constructor(
             if (dictation.busy) R.string.composer_dictate_cancel
             else if (menu.shown) R.string.composer_attach_close else R.string.composer_attach,
         )
-        menu.bind(AttachMenuState.of(model))
+        menu.bind(AttachMenuState.of(model, onChooseModel != null))
         backCallback.isEnabled = menu.shown || dictation.busy
     }
 

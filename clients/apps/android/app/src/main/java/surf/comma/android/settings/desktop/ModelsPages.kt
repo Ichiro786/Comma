@@ -27,9 +27,13 @@ internal class ModelsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.ds
         model?.let { ctx.open(AddModelAccountPage(ctx, it)) }
     }
 
+    private val fallback = SettingsSection(activity, null)
+
     init {
         layout.section(defaults, top = 0)
+        layout.section(fallback)
         layout.section(accounts)
+        model?.signIns = PendingSignIns.of(activity)
         model?.follow()
         start { scope?.perform("models.refresh", workspaceParameter = false) }
     }
@@ -41,13 +45,20 @@ internal class ModelsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.ds
         defaults.isVisible = model.router != null
         router.value(model.title(model.routerSelection) ?: activity.getString(R.string.ds_models_default), chevron = true)
         tasks.value(model.title(model.taskSelection) ?: activity.getString(R.string.ds_models_default), chevron = true)
-        val rows = model.profiles.mapNotNull { profile ->
-            val id = profile.string("id") ?: return@mapNotNull null
-            activity.linkRow(model.profileName(profile),
-                activity.getString(if (profile.optBoolean("disabled")) R.string.ds_off else R.string.ds_on)) {
-                ctx.open(ModelAccountPage(ctx, model, id))
+        renderFallback(model)
+        val rows = mutableListOf<android.view.View>()
+        model.signIns?.read(model.scope)?.let { pending ->
+            rows += activity.actionRow(activity.getString(R.string.ds_models_sign_in_pending, model.providerName(pending.provider))) {
+                ctx.open(AddModelAccountPage(ctx, model, resuming = pending))
             }
-        }.toMutableList<android.view.View>()
+        }
+        // A provider's accounts stand together, in the order they were added.
+        model.profiles.sortedBy { model.providerName(it.string("source").orEmpty()) }.forEach { profile ->
+            val id = profile.string("id") ?: return@forEach
+            rows += activity.linkRow(model.profileName(profile), activity.accountStatus(profile)) {
+                ctx.open(ModelAccountPage(ctx, model, id))
+            }.detail(model.providerName(profile.string("source").orEmpty()))
+        }
         if (model.loaded && model.profiles.isEmpty()) rows += activity.infoRow(activity.getString(R.string.ds_models_no_accounts))
         if (model.moreProfiles) rows += more
         add.isEnabled = model.presets.isNotEmpty()
@@ -55,8 +66,33 @@ internal class ModelsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.ds
         accounts.fill(rows)
     }
 
+    /** Offers another account where a chosen one cannot serve; nothing moves until the person says so. */
+    private fun renderFallback(model: ModelsModel) {
+        fallback.fill(listOf(false, true).flatMap { task ->
+            val (from, to) = model.fallback(task) ?: return@flatMap emptyList()
+            listOf(activity.noteRow(activity.getString(R.string.ds_models_fallback, model.profileName(from), model.profileName(to)), R.color.token_text_primary),
+                activity.actionRow("${activity.getString(R.string.ds_models_fallback_use, model.profileName(to))} · " +
+                    activity.getString(if (task) R.string.ds_models_for_tasks else R.string.ds_models_for_chat)) {
+                    launch { model.saveSelection(model.selection(task).copy(profile = to.string("id")), task) }
+                })
+        })
+    }
+
     companion object { const val KEY = "models" }
 }
+
+/** What stops an account, or how much of its plan is left. */
+internal fun android.content.Context.accountStatus(profile: JSONObject): String = when (ModelAccounts.state(profile)) {
+    AccountState.OFF -> getString(R.string.ds_off)
+    AccountState.SIGN_IN_AGAIN -> getString(R.string.ds_models_sign_in_again)
+    AccountState.OUT_OF_QUOTA -> getString(R.string.ds_models_out_of_quota)
+    AccountState.ON -> ModelAccounts.remaining(profile)?.let { getString(R.string.ds_models_remaining, it) } ?: getString(R.string.ds_on)
+}
+
+/** A moment as a short day and time in the device's language. */
+internal fun android.content.Context.shortMoment(at: Long): String = android.text.format.DateUtils.formatDateTime(this, at,
+    android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_SHOW_DATE or
+        android.text.format.DateUtils.FORMAT_SHOW_WEEKDAY or android.text.format.DateUtils.FORMAT_ABBREV_ALL)
 
 /** The Router's or new Tasks' model, its thinking effort and the account that serves it. */
 internal class ModelSelectionPage(ctx: SettingsContext, private val model: ModelsModel, private val task: Boolean) :
@@ -122,6 +158,9 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
     private val enabled = SwitchRow(activity, activity.getString(R.string.ds_models_enabled)) { on ->
         scope?.launch("models.updateProfile", json("profile" to profileId, "disabled" to !on))
     }
+    private val useCredits = SwitchRow(activity, activity.getString(R.string.ds_models_use_credits)) { on ->
+        scope?.launch("models.updateProfile", json("profile" to profileId, "use_credits" to on))
+    }
     private var name = ""
     private val nameField = activity.fieldRow(activity.getString(R.string.ds_name)) { name = it; render() }
     private val saveName = activity.actionRow(activity.getString(R.string.ds_save_name)) {
@@ -164,7 +203,13 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
         val rows = mutableListOf<android.view.View>(activity.infoRow(activity.getString(R.string.ds_models_provider), model.providerName(profile.string("source").orEmpty())))
         profile.string("email")?.let { rows += activity.infoRow(activity.getString(R.string.settings_email), it) }
         rows += activity.infoRow(activity.getString(R.string.ds_status),
-            activity.getString(if (profile.string("status") == "active") R.string.ds_connected else R.string.ds_needs_attention))
+            when (ModelAccounts.state(profile)) {
+                AccountState.SIGN_IN_AGAIN -> activity.getString(R.string.ds_models_sign_in_again)
+                AccountState.OUT_OF_QUOTA -> activity.getString(R.string.ds_models_out_of_quota)
+                else -> activity.getString(R.string.ds_connected)
+            })
+        val quota = profile.optJSONObject("quota")
+        quota?.string("plan_type")?.let { rows += activity.infoRow(activity.getString(R.string.ds_models_plan), it.replaceFirstChar(Char::uppercase)) }
         enabled.set(!profile.optBoolean("disabled"))
         saveName.isEnabled = name.isNotBlank()
         rows += listOf(enabled.row, nameField, saveName)
@@ -177,7 +222,9 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
                 // A week one model has to itself (Claude's Fable) says whose.
                 activity.infoRow(if (window == "model") "${meter.string("model").orEmpty()} · $label" else label,
                     activity.getString(R.string.ds_models_remaining, (meter.int("percent") ?: 0).toInt()))
-            } + listOf(refreshUsage, reconnect))
+                    .detail(ModelAccounts.time(meter.string("resetAt"))?.let { activity.getString(R.string.ds_models_resets, activity.shortMoment(it)) })
+            } + creditRows(profile, quota) + resetRows(quota) + listOf(refreshUsage, reconnect))
+            usage.footer(ModelAccounts.time(quota?.string("observed_at"))?.let { activity.getString(R.string.ds_models_checked, activity.shortMoment(it)) })
         } else {
             usage.isVisible = false
             replaceKey.isEnabled = apiKey.isNotBlank()
@@ -186,19 +233,54 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
         }
     }
 
+    private fun creditRows(profile: JSONObject, quota: JSONObject?): List<android.view.View> {
+        val credits = quota?.optJSONObject("credits") ?: return emptyList()
+        if (!credits.optBoolean("has_credits") && !credits.optBoolean("unlimited")) return emptyList()
+        useCredits.set(profile.optBoolean("use_credits"))
+        val left = if (credits.optBoolean("unlimited")) activity.getString(R.string.ds_models_credits_unlimited) else credits.string("balance")
+        return listOf(activity.infoRow(activity.getString(R.string.ds_models_credits), left), useCredits.row)
+    }
+
+    /** The plan's own resets, which the person spends one at a time. */
+    private fun resetRows(quota: JSONObject?): List<android.view.View> = quota?.objects("resets").orEmpty().mapNotNull { offer ->
+        val left = (offer.int("left") ?: 0).toInt()
+        val kind = offer.string("kind")?.takeIf { left > 0 } ?: return@mapNotNull null
+        val title = when (kind) {
+            "session" -> activity.getString(R.string.ds_models_reset_session)
+            "weekly" -> activity.getString(R.string.ds_models_reset_weekly)
+            "model" -> activity.getString(R.string.ds_models_reset_model, offer.string("model").orEmpty())
+            "full" -> activity.getString(R.string.ds_models_reset_full)
+            else -> activity.getString(R.string.ds_models_reset_credit)
+        }
+        activity.actionRow(title) {
+            ConfirmDialog(activity, title, activity.getString(R.string.ds_models_reset_confirm), title, destructive = false) {
+                scope?.launch("models.resetQuota", json("profile" to profileId, "kind" to kind)) { done ->
+                    val outcome = done.json?.string("outcome")
+                    ctx.toast(activity.getString(when (outcome) {
+                        "reset", "already_redeemed" -> R.string.ds_models_reset_done
+                        "nothing_to_reset" -> R.string.ds_models_reset_nothing
+                        else -> R.string.ds_models_reset_unavailable
+                    }), failure = outcome != "reset" && outcome != "already_redeemed")
+                }
+            }.show()
+        }.value(activity.getString(R.string.ds_models_reset_left, left)).apply { isEnabled = offer.optBoolean("usable") }
+    }
+
     override fun onClose() = keyField.setText("")
 }
 
 /**
  * Adds a model account: a subscription signed in through the browser (a device code or a pasted code), or an API
- * key. [renewing] signs an existing subscription account in again. Keys stay in the form until it is sent or closed.
+ * key. [renewing] signs an existing subscription account in again; [resuming] goes on with a sign-in that was left. Keys stay in the form until it is sent or closed.
  */
-internal class AddModelAccountPage(ctx: SettingsContext, private val model: ModelsModel, private val renewing: JSONObject? = null) :
+internal class AddModelAccountPage(ctx: SettingsContext, private val model: ModelsModel, private val renewing: JSONObject? = null,
+                                   resuming: PendingSignIn? = null) :
     WorkspacePage(ctx, R.string.ds_models_add_account, "models.add", model.scope) {
     private var presetId = renewing?.let { old -> model.presets.firstOrNull { it.string("subscriptionSource") == old.string("source") }?.string("id") }.orEmpty()
     private val preset get() = model.presets.firstOrNull { it.string("id") == presetId }
     private val needsEndpoint get() = preset?.optBoolean("baseUrl") == true || preset?.optJSONObject("discover") != null
-    private var signIn: JSONObject? = null
+    private val signIns = PendingSignIns.of(activity)
+    private var signIn: PendingSignIn? = resuming
     private var waiting = false
     private var name = ""
     private var apiKey = ""
@@ -225,6 +307,7 @@ internal class AddModelAccountPage(ctx: SettingsContext, private val model: Mode
         layout.section(apiSection)
         loading.isVisible = false
         start()
+        resuming?.takeIf { it.device }?.let { launch { waitFor(it) } }
     }
 
     private fun beginSignIn() {
@@ -235,27 +318,62 @@ internal class AddModelAccountPage(ctx: SettingsContext, private val model: Mode
         if (id != null && version != null) { params.put("account", id); params.put("version", version) }
         launch {
             val answer = scope?.perform("models.signIn.begin", params)?.json ?: return@launch
-            signIn = answer
+            val pending = PendingSignIn(source, answer, id)
+            signIns.write(model.scope, pending)
+            signIn = pending
             render()
-            if (answer.string("mode") == "device") answer.string("id")?.let { waitFor(it) }
+            if (pending.device) waitFor(pending)
         }
     }
 
-    private suspend fun waitFor(attempt: String) {
+    /** Waits for a device code to be entered. A lost connection leaves the sign-in there to ask about again. */
+    private suspend fun waitFor(pending: PendingSignIn) {
         val scope = scope ?: return
+        if (waiting) return
         waiting = true
+        scope.error = null
         render()
         try {
-            scope.call("models.signIn.wait", json("attempt" to attempt))
+            scope.call("models.signIn.wait", json("attempt" to pending.id, "expires_at" to pending.attempt.string("expires_at"),
+                "interval" to (pending.attempt.int("interval") ?: 5)))
+            signIns.clear(scope)
             ctx.back()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (scope.current) scope.error = WorkspaceScope.describe(e)
+            if (signIn?.id != pending.id) return
+            fail(e)
         } finally {
             waiting = false
-            if (signIn?.string("id") == attempt) render()
+            if (signIn?.id == pending.id) render()
         }
+    }
+
+    private fun fail(e: Exception) {
+        val scope = scope?.takeIf { it.current } ?: return
+        if (PendingSignIns.ended(e)) {
+            signIns.clear(scope)
+            signIn = null
+        }
+        scope.error = if ((e as? surf.comma.android.core.CoreError)?.code == "authorization_expired") PageError.Text(R.string.ds_models_sign_in_expired)
+            else WorkspaceScope.describe(e)
+    }
+
+    /** Finishes with the code, or the whole address, the provider's page gave. A mistyped one can be tried again. */
+    private fun complete(pending: PendingSignIn, code: String) {
+        scope?.launch("models.signIn.complete", json("attempt" to pending.id, "code" to code)) {
+            signIns.clear(model.scope)
+            codeField.setText("")
+            ctx.back()
+        }
+    }
+
+    private fun paste(pending: PendingSignIn) {
+        val clip = activity.getSystemService(android.content.ClipboardManager::class.java).primaryClip
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return ctx.toast(activity.getString(R.string.ds_models_paste_empty), failure = true)
+        codeField.setText(text)
+        complete(pending, text)
     }
 
     private suspend fun add() {
@@ -277,17 +395,30 @@ internal class AddModelAccountPage(ctx: SettingsContext, private val model: Mode
             subscription.isVisible = false
             apiSection.isVisible = false
             val rows = mutableListOf<android.view.View>()
-            attempt.string("user_code")?.let { rows += activity.textBlock(it, mono = true) }
-            attempt.string("url")?.let { url -> rows += activity.actionRow(activity.getString(R.string.ds_continue_in_browser)) { activity.openLink(url) } }
-            if (attempt.string("mode") != "device") {
+            val url = attempt.attempt.string("url")
+            val userCode = attempt.attempt.string("user_code")
+            rows += activity.infoRow(model.providerName(attempt.provider),
+                activity.getString(R.string.ds_models_sign_in_ends, android.text.format.DateFormat.getTimeFormat(activity).format(attempt.expiresAt)))
+            rows += activity.noteRow(activity.getString(if (attempt.device) R.string.ds_models_device_hint else R.string.ds_models_paste_hint))
+            if (userCode != null) rows += activity.textBlock(userCode, mono = true)
+            if (url != null) rows += activity.actionRow(activity.getString(
+                if (userCode != null) R.string.ds_models_copy_code_open else R.string.ds_continue_in_browser)) {
+                if (userCode != null) activity.copySensitive(userCode)
+                activity.openLink(url)
+            }
+            if (!attempt.device) {
+                rows += activity.actionRow(activity.getString(R.string.ds_models_paste_code)) { paste(attempt) }
                 rows += codeField
-                rows += activity.actionRow(activity.getString(R.string.ds_models_complete_sign_in)) {
-                    scope?.launch("models.signIn.complete", json("attempt" to attempt.string("id").orEmpty(), "code" to code)) {
-                        codeField.setText(""); ctx.back()
-                    }
-                }.apply { isEnabled = code.isNotEmpty() }
+                rows += activity.actionRow(activity.getString(R.string.ds_models_complete_sign_in)) { complete(attempt, code) }
+                    .apply { isEnabled = code.isNotBlank() }
             } else if (waiting) rows += activity.noteRow(activity.getString(R.string.ds_models_waiting))
-            rows += activity.actionRow(activity.getString(R.string.ds_models_other_provider)) { signIn = null; codeField.setText(""); render() }
+            else rows += activity.actionRow(activity.getString(R.string.ds_models_check_again)) { launch { waitFor(attempt) } }
+            rows += activity.actionRow(activity.getString(R.string.ds_models_other_provider)) {
+                signIn = null
+                signIns.clear(model.scope)
+                codeField.setText("")
+                render()
+            }
             signInSection.fill(rows)
             return
         }

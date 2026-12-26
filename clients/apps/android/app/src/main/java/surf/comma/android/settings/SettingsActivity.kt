@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import surf.comma.android.auth.AuthGraph
 import surf.comma.android.chat.live.ChatRoute
 import surf.comma.android.chat.live.routeFor
+import surf.comma.android.settings.desktop.ModelsPage
 import surf.comma.android.settings.devices.DeviceSetupOffer
 
 /**
@@ -41,6 +42,7 @@ internal class SettingsActivity : ComponentActivity() {
         if (keys.isNullOrEmpty()) {
             // A setup offer opens over the root, so back from it returns to Settings rather than leaving.
             settings.open(RootPage(settings))
+            if (intent.getBooleanExtra(EXTRA_MODELS, false)) settings.open(ModelsPage(settings))
             DeviceSetupOffer.parse(intent.getStringExtra(EXTRA_SETUP_OFFER))?.let { settings.open(AddDevicePage(settings, it)) }
             // A debug build's way straight to one screen for a measured run (adb `am start` with these extras).
             if (surf.comma.android.BuildConfig.DEBUG) intent.getStringExtra("commaOpenScreenDevice")?.let { device ->
@@ -101,11 +103,17 @@ internal class SettingsActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_SETUP_OFFER = "settings.setup_offer"
+        private const val EXTRA_MODELS = "settings.models"
         private const val STATE_PAGES = "settings.pages"
         private val RESTORABLE = setOf(RootPage.KEY, ProfilePage.KEY, DevicesPage.KEY, LicensesPage.KEY, DebugPage.KEY)
 
         fun start(activity: Activity) {
             activity.startActivity(Intent(activity, SettingsActivity::class.java))
+        }
+
+        /** Settings with the model accounts open. */
+        fun startModels(activity: Activity) {
+            activity.startActivity(Intent(activity, SettingsActivity::class.java).putExtra(EXTRA_MODELS, true))
         }
 
         fun startAddDevice(activity: Activity, offer: DeviceSetupOffer) {
