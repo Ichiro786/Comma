@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memory_title">记忆</string>
+    <string name="memory_use">使用记忆</string>
+    <string name="memory_off_by_org">你的组织已关闭记忆。</string>
+    <string name="memory_search">搜索记忆</string>
+    <string name="memory_list">已记住</string>
+    <string name="memory_footer">Comma 会在对话之间保留这些内容。</string>
+    <string name="memory_empty">还没有记住任何内容。</string>
+    <string name="memory_no_match">没有匹配的记忆。</string>
+    <string name="memory_add">添加记忆</string>
+    <string name="memory_edit">编辑</string>
+    <string name="memory_pin">置顶保留</string>
+    <string name="memory_unpin">取消置顶</string>
+    <string name="memory_pinned">已置顶</string>
+    <string name="memory_forget">忘记</string>
+    <string name="memory_forget_title">忘记这条记忆？</string>
+    <string name="memory_forget_all">全部忘记</string>
+    <string name="memory_forget_all_message">将删除所有记忆，且无法撤销。</string>
+    <string name="memory_from_you">由你添加</string>
+    <string name="memory_from_chat">从对话中记下</string>
+    <string name="memory_hint">希望 Comma 记住什么？</string>
+    <string name="memory_save">保存</string>
+</resources>

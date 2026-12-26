@@ -7224,6 +7224,19 @@ export interface Calls {
    * Registers the device's APNs token (`token`, of `environment`) for the session `session`, to be told of
    * `workspace`'s Tasks (its `group`). Refused (`session_changed`) when another session is signed in now.
    */
+  /** What the Group's Router remembers about its sole owner; refused for anyone else. */
+  "standingMemory.read": {
+    params: { group: string };
+    result: StandingMemoryView;
+  };
+  "standingMemory.apply": {
+    params: { group: string; operation: StandingMemoryOperation };
+    result: null;
+  };
+  "standingMemory.setEnabled": {
+    params: { group: string; enabled: boolean };
+    result: null;
+  };
   "notifications.registerDevice": {
     params: {
       session: string;
@@ -9450,6 +9463,33 @@ export interface TaskPinsValue {
 export type NotificationRegistration = { id: string };
 
 /** The Router chat's unread replies: its conversation (null while it has none), how many, and the newest. */
+export type StandingMemoryStatement = {
+  id: string;
+  text: string;
+  kind: string | null;
+  /** `owner` for what the person wrote, `auto` for what Comma noted from a conversation. */
+  origin: string | null;
+  pinned: boolean;
+  sourceSessionId: string | null;
+  createdAt: string | null;
+  confirmedAt: string | null;
+  expiresAt: string | null;
+};
+
+export type StandingMemoryView = {
+  /** Whether it is used now: off by the person's switch or by the organization. */
+  enabled: boolean;
+  workspaceEnabled: boolean;
+  orgDisabled: boolean;
+  statements: StandingMemoryStatement[];
+};
+
+export type StandingMemoryOperation =
+  | { op: "add"; text: string }
+  | { op: "replace"; id: string; text: string }
+  | { op: "remove" | "pin" | "unpin"; id: string }
+  | { op: "clear_all" };
+
 export type RouterUnread = {
   conversationId: string | null;
   unreadCount: number;

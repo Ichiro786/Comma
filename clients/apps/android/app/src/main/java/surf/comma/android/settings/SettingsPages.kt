@@ -269,17 +269,18 @@ internal class RootPage(private val ctx: SettingsContext) : SettingsPage {
             .add(router).add(notifications).add(location).add(language).add(theme).add(textSize).add(glass).add(mediaPicker).add(usage))
 
         val routines = link(R.drawable.ic_settings_sparkles, R.string.ds_routines, open { surf.comma.android.settings.desktop.RoutinesSettingsPage(ctx) }).opens(surf.comma.android.settings.desktop.RoutinesSettingsPage.KEY)
+        val memory = link(R.drawable.ic_history_thinking, R.string.memory_title, open { surf.comma.android.settings.desktop.MemoryPage(ctx) }).opens(surf.comma.android.settings.desktop.MemoryPage.KEY)
         val channels = link(R.drawable.ic_settings_link, R.string.ds_channels, open { surf.comma.android.settings.desktop.ChannelsPage(ctx) }).opens(surf.comma.android.settings.desktop.ChannelsPage.KEY)
         labels.opens(surf.comma.android.labels.TaskLabelsPage.KEY)
         notifications.opens(NotificationsPage.KEY)
         labels.id = R.id.settings_label_changes
         labels.value(null, chevron = true).onClick { ctx.openFromList(surf.comma.android.labels.TaskLabelsPage(ctx)) }
         val models = link(R.drawable.ic_history_thinking, R.string.ds_models, open { surf.comma.android.settings.desktop.ModelsPage(ctx) }).opens(surf.comma.android.settings.desktop.ModelsPage.KEY)
-        workspaceRows += listOf(routines, channels, labels, models)
+        workspaceRows += listOf(routines, memory, channels, labels, models)
         // The cloud meeting bot is a personal Workspace's own; team and guest Workspaces leave the row out.
         meetings.id = R.id.settings_meetings
         meetings.opens(surf.comma.android.settings.desktop.MeetingsSettingsPage.KEY)
-        workSection.add(routines).add(channels).add(labels).add(models).add(meetings)
+        workSection.add(routines).add(memory).add(channels).add(labels).add(models).add(meetings)
         layout.section(workSection)
 
         val voice = link(R.drawable.ic_settings_info, R.string.ds_voice, open { surf.comma.android.settings.desktop.VoiceSettingsPage(ctx) }).opens(surf.comma.android.settings.desktop.VoiceSettingsPage.KEY)
