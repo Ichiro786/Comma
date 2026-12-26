@@ -12,6 +12,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import surf.comma.android.AppVersion
 import surf.comma.android.R
+import surf.comma.android.media.picker.MediaPickerChoice
 import surf.comma.android.auth.AuthState
 import surf.comma.android.settings.devices.HomeDevices
 import surf.comma.android.ui.Appearance
@@ -131,6 +132,7 @@ internal class RootPage(private val ctx: SettingsContext) : SettingsPage {
     private val theme = SettingsRow(activity, R.drawable.ic_settings_theme, activity.getString(R.string.settings_theme))
     private val textSize = SettingsRow(activity, R.drawable.ic_settings_text_size, activity.getString(R.string.settings_font_size))
     private val glass = SettingsRow(activity, R.drawable.ic_settings_sparkles, activity.getString(R.string.settings_glass))
+    private val mediaPicker = SettingsRow(activity, R.drawable.ic_composer_photo, activity.getString(R.string.settings_media_picker))
     private val meetings = SettingsRow(activity, R.drawable.ic_media_file_video, activity.getString(R.string.ds_meetings))
         .value(null, chevron = true).onClick { ctx.openFromList(surf.comma.android.settings.desktop.MeetingsSettingsPage(ctx)) }
     private var developer: (() -> Unit)? = null
@@ -253,10 +255,18 @@ internal class RootPage(private val ctx: SettingsContext) : SettingsPage {
                 ctx.local.setGlass(options[it])
             }
         }
+        mediaPicker.value(mediaPickerLabel(MediaPickerChoice.system(activity)))
+        mediaPicker.onClick { row ->
+            val options = listOf(false, true)
+            ChoiceMenu.show(row, options.map(::mediaPickerLabel), options.indexOf(MediaPickerChoice.system(activity))) {
+                MediaPickerChoice.setSystem(activity, options[it])
+                mediaPicker.value(mediaPickerLabel(options[it]))
+            }
+        }
         val usage = link(R.drawable.ic_settings_info, R.string.ds_usage, open { surf.comma.android.settings.desktop.UsagePage(ctx) }).opens(surf.comma.android.settings.desktop.UsagePage.KEY)
         workspaceRows += listOf(router, usage)
         layout.section(SettingsSection(activity, activity.getString(R.string.ds_group_preferences))
-            .add(router).add(notifications).add(location).add(language).add(theme).add(textSize).add(glass).add(usage))
+            .add(router).add(notifications).add(location).add(language).add(theme).add(textSize).add(glass).add(mediaPicker).add(usage))
 
         val routines = link(R.drawable.ic_settings_sparkles, R.string.ds_routines, open { surf.comma.android.settings.desktop.RoutinesSettingsPage(ctx) }).opens(surf.comma.android.settings.desktop.RoutinesSettingsPage.KEY)
         val channels = link(R.drawable.ic_settings_link, R.string.ds_channels, open { surf.comma.android.settings.desktop.ChannelsPage(ctx) }).opens(surf.comma.android.settings.desktop.ChannelsPage.KEY)
@@ -480,6 +490,9 @@ internal class RootPage(private val ctx: SettingsContext) : SettingsPage {
         Appearance.LIGHT -> R.string.settings_theme_light
         Appearance.DARK -> R.string.settings_theme_dark
     })
+
+    private fun mediaPickerLabel(system: Boolean) =
+        activity.getString(if (system) R.string.settings_media_picker_system else R.string.settings_media_picker_app)
 
     private fun glassLabel(on: Boolean) = activity.getString(if (on) R.string.settings_glass_on else R.string.settings_glass_off)
 

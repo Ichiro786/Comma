@@ -59,6 +59,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import surf.comma.android.R
+import surf.comma.android.media.picker.MediaAccess
+import surf.comma.android.media.picker.MediaPickerChoice
+import surf.comma.android.media.picker.MediaPickerSheet
 import surf.comma.android.media.PickedFile
 import surf.comma.android.platform.logging.AppLog
 import java.io.File
@@ -413,6 +416,12 @@ class ComposerView @JvmOverloads constructor(
     }
     /** The photo picker's own cap; replaceable in tests. */
     internal var systemPhotoLimit: () -> Int = CappedPhotoPicker::systemLimit
+    /** Whether "+" opens the app's own picker or the system's, the member's choice; replaceable in tests. */
+    internal var useSystemPicker: () -> Boolean = { MediaPickerChoice.system(context) }
+    private var mediaAccessLauncher: ActivityResultLauncher<Array<String>>? = null
+    /** The app's own picker while it is open. */
+    internal var mediaSheet: MediaPickerSheet? = null
+        private set
     /** This composer's place among the activity's attached composers, which keys its results; -1 while detached. */
     private var resultSlot = -1
 
@@ -857,6 +866,12 @@ class ComposerView @JvmOverloads constructor(
     }
 
     private fun launchPhotos() {
+        pickingQuestion = null
+        if (model.remainingSlots <= 0) return toast(R.string.composer_attach_limit, ComposerModel.MAX_ATTACHMENTS)
+        if (useSystemPicker()) launchSystemPhotos() else openOwnPicker()
+    }
+
+    private fun launchSystemPhotos() {
         when (val pick = PhotoPick.forRemaining(model.remainingSlots, systemPhotoLimit())) {
             PhotoPick.None -> toast(R.string.composer_attach_limit, ComposerModel.MAX_ATTACHMENTS)
             PhotoPick.Single ->
@@ -870,10 +885,16 @@ class ComposerView @JvmOverloads constructor(
      * go to [onQuestionImagesPicked], never into the draft.
      */
     fun pickQuestionImages(questionMessageId: String, remaining: Int) {
-        val pick = PhotoPick.forRemaining(remaining, systemPhotoLimit())
-        if (pick == PhotoPick.None) return toast(R.string.composer_attach_limit, ComposerModel.MAX_ATTACHMENTS)
+        if (remaining <= 0) return toast(R.string.composer_attach_limit, ComposerModel.MAX_ATTACHMENTS)
         pickingQuestion = questionMessageId
-        when (pick) {
+        questionRemaining = remaining
+        if (useSystemPicker()) launchSystemQuestionImages() else openOwnPicker()
+    }
+
+    private var questionRemaining = 0
+
+    private fun launchSystemQuestionImages() {
+        when (val pick = PhotoPick.forRemaining(questionRemaining, systemPhotoLimit())) {
             PhotoPick.None -> Unit
             PhotoPick.Single ->
                 questionPhotoLauncher?.open(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -886,6 +907,72 @@ class ComposerView @JvmOverloads constructor(
         val question = pickingQuestion ?: return
         pickingQuestion = null
         if (picked.isNotEmpty()) onQuestionImagesPicked?.invoke(question, picked)
+    }
+
+    /**
+     * The app's own picker, over the window. It needs to read the device's media: asked the first time, and the
+     * system picker, which needs no permission, takes over when the answer is no.
+     */
+    private fun openOwnPicker() {
+        val activity = hostActivity() as? ComponentActivity
+        if (activity == null) return launchSystemPick()
+        if (MediaAccess.of(context) == MediaAccess.NONE) {
+            mediaAccessLauncher?.open(MediaAccess.PERMISSIONS)
+            return
+        }
+        showMediaSheet(activity)
+    }
+
+    private fun showMediaSheet(activity: ComponentActivity) {
+        if (mediaSheet != null) return
+        dismiss()
+        val question = pickingQuestion
+        val limit = if (question != null) questionRemaining else model.remainingSlots
+        if (limit <= 0) return
+        val sheet = MediaPickerSheet(activity, limit, question != null, object : MediaPickerSheet.Actions {
+            override fun picked(uris: List<Uri>) {
+                mediaSheet = null
+                if (question != null) onQuestionPicked(uris) else onPicked(uris)
+            }
+
+            override fun camera() {
+                mediaSheet = null
+                launchCamera()
+            }
+
+            override fun files() {
+                mediaSheet = null
+                launchFiles()
+            }
+
+            override fun systemPicker() {
+                mediaSheet = null
+                launchSystemPick()
+            }
+
+            override fun selectMore() {
+                mediaAccessLauncher?.open(MediaAccess.PERMISSIONS)
+            }
+
+            override fun closed() {
+                mediaSheet = null
+                pickingQuestion = null
+            }
+        })
+        mediaSheet = sheet
+        sheet.show()
+    }
+
+    private fun launchSystemPick() {
+        if (pickingQuestion != null) launchSystemQuestionImages() else launchSystemPhotos()
+    }
+
+    private fun onMediaAccess() {
+        setPicking(false)
+        val open = mediaSheet
+        if (open != null) return open.refresh()
+        val activity = hostActivity() as? ComponentActivity ?: return
+        if (MediaAccess.of(context) == MediaAccess.NONE) launchSystemPick() else showMediaSheet(activity)
     }
 
     private fun launchFiles() {
@@ -1101,11 +1188,13 @@ class ComposerView @JvmOverloads constructor(
         activity.savedStateRegistry.consumeRestoredStateForKey(stateKey)?.let {
             pendingCameraUri = it.getParcelable(STATE_CAMERA_URI, Uri::class.java)
             pickingQuestion = it.getString(STATE_QUESTION)
+            questionRemaining = it.getInt(STATE_QUESTION_REMAINING)
         }
         activity.savedStateRegistry.registerSavedStateProvider(stateKey) {
             Bundle().apply {
                 putParcelable(STATE_CAMERA_URI, pendingCameraUri)
                 putString(STATE_QUESTION, pickingQuestion)
+                putInt(STATE_QUESTION_REMAINING, questionRemaining)
             }
         }
         // Every answer, nothing picked included, ends the pick.
@@ -1133,6 +1222,9 @@ class ComposerView @JvmOverloads constructor(
             microphoneAnswer?.complete(granted)
             microphoneAnswer = null
         }
+        mediaAccessLauncher = registry.register("$KEY_MEDIA.$slot", ActivityResultContracts.RequestMultiplePermissions()) {
+            onMediaAccess()
+        }
         activity.onBackPressedDispatcher.addCallback(backCallback)
         activity.lifecycle.addObserver(returnWatch)
     }
@@ -1141,6 +1233,10 @@ class ComposerView @JvmOverloads constructor(
         super.onDetachedFromWindow()
         // Its answer can no longer reach this composer.
         setPicking(false)
+        mediaSheet?.remove()
+        mediaSheet = null
+        mediaAccessLauncher?.unregister()
+        mediaAccessLauncher = null
         dictation.cancel()
         listOf(cameraLauncher, photosLauncher, photoLauncher, documentLauncher, questionPhotosLauncher, questionPhotoLauncher,
             microphoneLauncher).forEach { it?.unregister() }
@@ -1241,6 +1337,8 @@ class ComposerView @JvmOverloads constructor(
         const val CAMERA_DIRECTORY = "composer-camera"
         const val KEY_CAMERA = "comma.composer.camera"
         const val KEY_PHOTOS = "comma.composer.photos"
+        const val KEY_MEDIA = "comma.composer.media"
+        const val STATE_QUESTION_REMAINING = "question_remaining"
         const val KEY_PHOTO = "comma.composer.photo"
         const val KEY_DOCUMENT = "comma.composer.document"
         const val KEY_QUESTION_PHOTOS = "comma.composer.question.photos"

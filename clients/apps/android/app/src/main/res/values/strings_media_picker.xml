@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_picker_title">照片选择器</string>
+    <string name="media_picker_recents">最近</string>
+    <string name="media_picker_albums">相册：%1$s</string>
+    <string name="media_picker_files">文件</string>
+    <string name="media_picker_system">系统选择器</string>
+    <string name="media_picker_limited">Comma 只能看到你选择的照片。</string>
+    <string name="media_picker_select_more">选择更多</string>
+    <string name="media_picker_empty">没有照片或视频</string>
+    <string name="media_picker_today">今天</string>
+    <string name="media_picker_yesterday">昨天</string>
+    <string name="media_picker_photo">照片，%1$s</string>
+    <string name="media_picker_video">视频，%1$s</string>
+    <string name="media_picker_picked">已选择，第 %1$d 个</string>
+    <string name="media_picker_remove">移除第 %1$d 个</string>
+    <string name="settings_media_picker">照片选择器</string>
+    <string name="settings_media_picker_app">Comma 内置</string>
+    <string name="settings_media_picker_system">系统</string>
+    <string name="media_picker_close_preview">关闭预览</string>
+    <plurals name="media_picker_add">
+        <item quantity="other">添加 %d 项</item>
+    </plurals>
+</resources>
