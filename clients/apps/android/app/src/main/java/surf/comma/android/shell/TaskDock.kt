@@ -53,6 +53,7 @@ import surf.comma.android.ui.theme.DesignLabelColors
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.edgedInDark
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -77,7 +78,7 @@ class TaskDock(private val shell: Shell, private val onState: (open: Boolean, ra
     private var panelRadii = CornerRadii(0f, 0f, 0f, 0f)
     private val panel = FrameLayout(activity).apply {
         id = R.id.task_dock
-        background = rounded(activity.getColor(R.color.token_bg_primary), activity.dpf(BAR_RADIUS_DP))
+        background = rounded(activity.getColor(R.color.token_bg_primary), activity.dpf(BAR_RADIUS_DP)).edgedInDark(activity)
         outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: View, outline: android.graphics.Outline) = panelRadii.outline(view, outline)
         }

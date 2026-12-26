@@ -12,6 +12,7 @@ import android.widget.TextView
 import surf.comma.android.R
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignTypography
+import surf.comma.android.ui.theme.edgedInDark
 
 enum class FailedSendChoice { RETRY, DELETE }
 
@@ -49,7 +50,7 @@ class FailedSendSheet(context: Context, private val onChoice: (FailedSendChoice)
                 setColor(context.getColor(R.color.token_bg_primary))
                 val radius = dp(20).toFloat()
                 cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-            }
+            }.edgedInDark(context)
         }
         fun row(id: Int, label: Int, color: Int, choice: FailedSendChoice) = TextView(context).apply {
             this.id = id

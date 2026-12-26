@@ -16,6 +16,7 @@ import surf.comma.android.tasks.ui.TaskSheetLayout
 import surf.comma.android.tasks.ui.TaskTheme
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.edgedInDark
 
 /**
  * A sheet presented the iOS app's way: on the opaque sheet surface (`card_primary`) with rounded top corners,
@@ -43,7 +44,7 @@ open class CommaSheet(
         val radius = activity.dpf(RADIUS_DP)
         background = rounded(activity.getColor(R.color.token_card_primary), 0f).apply {
             cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-        }
+        }.edgedInDark(activity)
         clipToOutline = true
         outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: View, outline: android.graphics.Outline) =

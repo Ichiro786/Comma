@@ -34,6 +34,7 @@ import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.edgedInDark
 import surf.comma.android.voice.CallAudioOutput
 import surf.comma.android.voice.CallController
 import surf.comma.android.voice.CallControllerState
@@ -63,7 +64,7 @@ internal class AudioOutputSheet(
         background = GradientDrawable().apply {
             setColor(activity.getColor(R.color.token_bg_primary))
             cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-        }
+        }.edgedInDark(activity)
         addView(View(activity).apply {
             background = GradientDrawable().apply {
                 cornerRadius = activity.dp(2).toFloat()

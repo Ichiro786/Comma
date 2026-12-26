@@ -101,9 +101,7 @@ object MessageActionsPopup {
             // its hairline and shadow to read as a card. The window draws both, so the shadow
             // is not clipped to the content.
             setBackgroundDrawable(GradientDrawable().apply {
-                val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                    Configuration.UI_MODE_NIGHT_YES
-                setColor(context.getColor(if (night) R.color.token_bg_tertiary else R.color.token_bg_primary))
+                setColor(context.getColor(R.color.token_bg_primary))
                 cornerRadius = radius
                 setStroke(1, context.getColor(R.color.token_border_primary)) // DESIGN §4: one physical pixel
             })

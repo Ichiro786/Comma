@@ -19,7 +19,7 @@ class MessageContrastTest {
         val lightAgent = messageTextColor(ChatRole.AGENT, light)
         val darkAgent = messageTextColor(ChatRole.AGENT, dark)
         assertTrue(contrast(lightAgent, 0xFFFFFFFF.toInt()) >= 4.5)
-        assertTrue(contrast(darkAgent, 0xFF0F0F10.toInt()) >= 4.5)
+        assertTrue(contrast(darkAgent, 0xFF000000.toInt()) >= 4.5)
     }
 
     @Test

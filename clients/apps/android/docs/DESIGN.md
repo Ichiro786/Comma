@@ -15,6 +15,7 @@
 ## 2. 颜色
 
 - 基础色和 markdown 色沿用 Mac 客户端的同名 token（`background.*`、`text.*`、`border.*`、`foreground.*`、`markdown.*`）。
+- **深色主题为 OLED 而做，这一点与 Mac 不同**：页面、面板、对话框、遮罩和系统栏后面都是纯黑 `#000000`。只有浮在上面的东西（卡片、输入框、气泡、芯片）用深灰，逐级为 `#101113`、`#17181A`、`#242528`。没有自己填充色的浮层（菜单、对话框、面板）和页面同为纯黑，靠一条 `token_border_primary` 描边分开。玻璃仍然半透明，不填黑。不要在页面背景上用灰色或带透明度的灰色遮罩。
 - 首页标志（`token_mark_*`）和语音通话卡片（`token_call_*`）是安卓自有的 token。缩小后的通话卡片在两种主题下都是深色。
 - 任务标签色来自 `clients/packages/app/src/components/tasks/labelColor.tsx`（预设名）和 `app/src/styles.css` 的 `.cue-label-dot`（取色）。浅色和深色主题共用同一个值。标签的 `color` 是预设名或用户自定义的 `#rrggbb`。没有颜色时按 gray 显示。
 

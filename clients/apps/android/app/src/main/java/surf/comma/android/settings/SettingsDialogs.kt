@@ -30,6 +30,7 @@ import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.edgedInDark
 
 /**
  * A centred card over a dimmed page. The dimming and the card's opacity use the dialog timings;
@@ -43,7 +44,7 @@ internal open class SettingsDialog(private val activity: Activity, keyboard: Boo
     protected val card = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         val radius = activity.dp(20).toFloat()
-        background = roundRect(activity.color(R.color.token_bg_primary), radius)
+        background = roundRect(activity.color(R.color.token_bg_primary), radius).edgedInDark(activity)
         clipToRoundedBackground(radius)
         setPadding(activity.dp(20), activity.dp(20), activity.dp(20), activity.dp(16))
         isClickable = true
