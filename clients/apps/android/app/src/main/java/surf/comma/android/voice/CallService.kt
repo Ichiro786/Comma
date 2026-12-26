@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import surf.comma.android.AppVersion
 import surf.comma.android.BuildConfig
+import surf.comma.android.R
 import surf.comma.android.auth.AuthGraph
 import surf.comma.android.platform.logging.AppLog
 
@@ -59,16 +60,20 @@ class CallService : Service() {
         val audio: CallAudioSession,
         val ringback: Ringback,
         val player: CallPlayer,
-        val session: VoiceSession,
+        val session: CallEngine,
+        /** What the engine acts through, closed with the call. */
+        val support: AutoCloseable?,
         val recorder: CallRecorder,
         val wakeLock: PowerManager.WakeLock,
     ) : AutoCloseable {
         val observers = mutableListOf<Job>()
+        val transcript = CallTranscript()
         override fun close() {
             observers.forEach { it.cancel() }
             session.close()
             ringback.close()
             recorder.close()
+            support?.close()
             player.close()
             audio.close()
             if (wakeLock.isHeld) wakeLock.release()
@@ -140,7 +145,8 @@ class CallService : Service() {
         val audio = CallAudioSession(this)
         val ringback = Ringback(this, { event(id, "ringback_start") }, { event(id, "ringback_stopped") })
         var player: CallPlayer? = null
-        var session: VoiceSession? = null
+        var session: CallEngine? = null
+        var support: AutoCloseable? = null
         var recorder: CallRecorder? = null
         var wakeLock: PowerManager.WakeLock? = null
         try {
@@ -158,18 +164,36 @@ class CallService : Service() {
                     }
                 } }
             }, onFailure = { fail(id, "playback_failure") })
-            session = VoiceSession(auth.voiceCredentials, player, AppVersion.of(this).name, scope = work)
+            val sink = player
+            val engines = VoiceEngines.get(this)
+            val made = engines.create(sink, work, { VoiceSession(auth.voiceCredentials, sink, AppVersion.of(this).name, scope = work) }) {
+                event(id, "engine_fallback")
+                controller.update(id) { it.copy(notice = ENGINE_FALLBACK_MESSAGE) }
+                work.launch {
+                    delay(5_000)
+                    controller.update(id) { if (it.notice == ENGINE_FALLBACK_MESSAGE) it.copy(notice = null) else it }
+                }
+            }
+            session = made.first
+            support = made.second
             recorder = CallRecorder(session) { fail(id, "recording_failure") }
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "comma:voice-call").apply {
                     setReferenceCounted(false)
                     acquire(WAKE_MILLIS)
                 }
-            val call = OwnedCall(id, audio, ringback, player, session, recorder, wakeLock)
+            val call = OwnedCall(id, audio, ringback, player, session, support, recorder, wakeLock)
             active = call
             if (BuildConfig.DEBUG) call.observers += work.launch(start = CoroutineStart.UNDISPATCHED) {
                 call.session.diagnostics.collect { value ->
                     event(id, "protocol=${value.kind} code=${value.code} failure=${value.transportFailure} reason=${value.reason}")
+                }
+            }
+            call.observers += work.launch(start = CoroutineStart.UNDISPATCHED) {
+                call.session.transcripts.collect { line ->
+                    call.transcript.add(line)
+                    val caption = CallCaption(line.role == "user", line.text)
+                    controller.update(id) { old -> old.copy(captions = (old.captions.filter { it.fromUser != caption.fromUser } + caption)) }
                 }
             }
             // Permission checked immediately above; the recorder also handles revocation races.
@@ -228,7 +252,7 @@ class CallService : Service() {
         } catch (_: Exception) {
             val owned = active?.takeIf { it.id == id }
             if (owned != null) owned.close() else {
-                session?.close(); ringback.close(); recorder?.close(); player?.close(); audio.close()
+                session?.close(); support?.close(); ringback.close(); recorder?.close(); player?.close(); audio.close()
                 wakeLock?.let { if (it.isHeld) it.release() }
             }
             active = null
@@ -295,9 +319,23 @@ class CallService : Service() {
             notifier.post(controller.state.value.copy(call = state, notice = notice))
             stopTimer.schedule(call.id, state.phase == CallPhase.Failed)
         }
+        saveTranscript(call)
         call.close()
         active = null
         terminal(call.id, state, notice, published = true)
+    }
+
+    /** Puts what was said in the chat, where the person asked for that; the other engines' calls are Comma's already. */
+    private fun saveTranscript(call: OwnedCall) {
+        val chosen = VoiceEngines.get(this).settings
+        if (chosen.engine != VoiceEngine.GEMINI || !chosen.saveTranscript) return
+        val text = call.transcript.text(getString(R.string.voice_engine_you), getString(R.string.voice_engine_assistant))
+        if (text.isEmpty()) return
+        val app = applicationContext
+        // The call's own scope goes with the service, a few seconds from now.
+        AuthGraph.scope.launch {
+            CommaCallChat(app).use { it.send(app.getString(R.string.voice_engine_transcript, text)) }
+        }
     }
 
     private fun terminal(id: Long, state: CallState, notice: String?, published: Boolean = false) {

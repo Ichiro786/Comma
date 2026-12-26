@@ -3,7 +3,9 @@ package surf.comma.android.voice
 import org.json.JSONObject
 
 enum class CallResult {
-    Ended, CredentialsExpired, KeyLimit, Busy, Unavailable, Disabled, Interrupted;
+    Ended, CredentialsExpired, KeyLimit, Busy, Unavailable, Disabled, Interrupted,
+    /** The person's own API key was refused, or has no quota left. */
+    KeyRejected, QuotaUsed;
 }
 
 /** Playback counters for `client.metrics`; no audio, text or identifiers. */

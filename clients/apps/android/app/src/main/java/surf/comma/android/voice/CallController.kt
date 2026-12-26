@@ -25,9 +25,16 @@ data class CallControllerState(
     val notice: String? = null,
     /** Comma's audio has been playing on the device within the last 300 ms. */
     val agentSpeaking: Boolean = false,
+    /** The latest line of each side, in the order said; gone when the call ends. */
+    val captions: List<CallCaption> = emptyList(),
     /** SystemClock.elapsedRealtime() when the call finished; with [connectedAtElapsedRealtime], its length. */
     val endedAtElapsedRealtime: Long? = null,
 )
+
+/** One line of what is being said. */
+data class CallCaption(val fromUser: Boolean, val text: String) {
+    override fun toString() = "CallCaption([redacted])"
+}
 
 /** UI entry point. Holds observable values and commands only; all call resources live in the service. */
 class CallController private constructor(private val app: Context) {
@@ -95,7 +102,7 @@ class CallController private constructor(private val app: Context) {
     internal fun finish(id: Long, call: CallState, notice: String? = null) = synchronized(lock) {
         if (state.value.id != id || !state.value.busy) return@synchronized
         mutableState.value = state.value.copy(call = call, busy = false, outputs = emptyList(),
-            selected = null, notice = notice, agentSpeaking = false,
+            selected = null, notice = notice, agentSpeaking = false, captions = emptyList(),
             endedAtElapsedRealtime = SystemClock.elapsedRealtime())
         commands = null
         pending.clear()
@@ -128,6 +135,9 @@ class CallController private constructor(private val app: Context) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     }
 }
+
+/** The call goes on with Comma's voice; shown in the app's words. */
+internal const val ENGINE_FALLBACK_MESSAGE = "Continuing with Comma's voice"
 
 /** What the Call button does once the system answers its microphone request. */
 internal enum class CallMicrophone { START_CALL, NONE, OPEN_SETTINGS }

@@ -11,4 +11,5 @@
     <item name="call_card_end" type="id" />
     <item name="call_card_mute" type="id" />
     <item name="call_output_sheet" type="id" />
+    <item name="call_captions" type="id" />
 </resources>

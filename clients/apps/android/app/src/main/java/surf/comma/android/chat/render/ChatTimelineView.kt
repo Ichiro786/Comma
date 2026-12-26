@@ -33,7 +33,7 @@ class ChatTimelineView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
-) : RecyclerView(context, attrs, defStyleAttr), surf.comma.android.ui.widget.HorizontalDragRegion {
+) : RecyclerView(context, attrs, defStyleAttr) {
     /** The title a share card of this conversation's text carries: a Task's. The router chat's card has none. */
     var shareTitle: (() -> String)? = null
 
@@ -185,7 +185,8 @@ class ChatTimelineView @JvmOverloads constructor(
         child.translationX = replySwipe.offsetOf(child) - sourceReveal.offsetOf(child)
     }
 
-    override fun ownsHorizontalDragAt(x: Float, y: Float): Boolean = replySwipe.takes(x, y)
+    /** Whether a sideways drag from here pulls a message to answer it, so the page around must leave it alone. */
+    fun repliesByDragAt(x: Float, y: Float): Boolean = replySwipe.takes(x, y)
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
         replySwipe.intercepts(event) || sourceReveal.intercepts(event) || super.onInterceptTouchEvent(event)

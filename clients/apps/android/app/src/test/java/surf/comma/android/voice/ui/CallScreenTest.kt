@@ -87,6 +87,23 @@ class CallScreenTest {
         ShadowLooper.idleMainLooper()
     }
 
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) fun `the full page shows the latest words and the card does not`() = withCall { c ->
+        c.start()
+        c.update(CallPhase.Connected, SystemClock.elapsedRealtime())
+        c.controller.update(c.id) { it.copy(captions = listOf(surf.comma.android.voice.CallCaption(true, "What is next today?"),
+            surf.comma.android.voice.CallCaption(false, "Lunch with Ana at one, then the review."))) }
+        ShadowLooper.idleMainLooper()
+        val captions = c.screen.findViewById<TextView>(R.id.call_captions)
+        assertEquals("What is next today?\n\nLunch with Ana at one, then the review.", captions.text.toString())
+        assertEquals(View.VISIBLE, captions.visibility)
+        val bitmap = Bitmap.createBitmap(c.screen.width, c.screen.height, Bitmap.Config.ARGB_8888)
+        c.screen.draw(Canvas(bitmap))
+        java.io.File("build/surfaces").apply { mkdirs() }.resolve("call-captions.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        c.screen.minimize()
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.INVISIBLE, captions.visibility)
+    }
+
     @Test fun `nothing shows without a call`() = withCall { c ->
         assertEquals(View.GONE, c.screen.visibility)
     }

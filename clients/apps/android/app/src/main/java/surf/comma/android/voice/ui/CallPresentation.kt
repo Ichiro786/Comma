@@ -7,6 +7,7 @@ import surf.comma.android.voice.CallControllerState
 import surf.comma.android.voice.CallPhase
 import surf.comma.android.voice.CallResult
 import surf.comma.android.voice.CallStopTimer
+import surf.comma.android.voice.ENGINE_FALLBACK_MESSAGE
 import surf.comma.android.voice.MICROPHONE_ACCESS_MESSAGE
 
 /** What the call's status line says: a fixed phrase, a running timer, or the service's own notice. */
@@ -53,6 +54,8 @@ internal object CallPresentation {
             CallResult.Busy, CallResult.Unavailable -> R.string.call_not_connected
             CallResult.KeyLimit -> R.string.devices_problem_limit
             CallResult.Disabled -> R.string.call_disabled
+            CallResult.KeyRejected -> R.string.voice_engine_key_rejected
+            CallResult.QuotaUsed -> R.string.voice_engine_quota_used
             CallResult.Interrupted -> R.string.call_interrupted
             else -> R.string.call_failed
         }
@@ -63,6 +66,7 @@ internal object CallPresentation {
     fun notice(text: String): CallStatus = when (text) {
         MICROPHONE_ACCESS_MESSAGE -> CallStatus.Text(R.string.call_microphone_settings)
         "Call interrupted" -> CallStatus.Text(R.string.call_interrupted)
+        ENGINE_FALLBACK_MESSAGE -> CallStatus.Text(R.string.voice_engine_fell_back)
         "Could not change audio output." -> CallStatus.Text(R.string.call_output_failed)
         else -> CallStatus.Notice(text)
     }

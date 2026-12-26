@@ -100,6 +100,10 @@ Pages belong to the account and Workspace they opened in. Non-text files open in
 
 ## Credentials and local data
 
+Settings > Voice > Call engine selects what answers a call on this device. **Comma voice** is the default.
+**Gemini Live** connects this device to the Google Live API with the user's own key. Google receives the call audio. When _Share chat and memory_ is on, Google also receives up to 20 recent messages and the saved memory, and the model can send messages to Comma. The key is AES-GCM encrypted with the Keystore key in the no-backup directory, and goes only to `generativelanguage.googleapis.com` in a header.
+**Transcribe and reply** sends each spoken turn to the chat as a message and reads the answer with the device's speech engine.
+
 Session credentials are AES-GCM encrypted with a 256-bit Android Keystore key and written atomically to the no-backup directory; never to logs, exceptions, saved UI state, or `BuildConfig`. Sign-out and account changes clear credentials and per-account caches.
 
 ## Licenses

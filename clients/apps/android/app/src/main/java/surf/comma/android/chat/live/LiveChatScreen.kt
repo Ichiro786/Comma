@@ -370,6 +370,9 @@ class LiveChatScreen(
     private val writers = surf.comma.android.people.ConversationWriters(activity) { namesRead.value++ }
     private var followNewCall = false
     private var voiceAvailable = false
+    /** Comma's own voice, or an engine of the person's that does without it. */
+    private val callsAvailable get() = voiceAvailable ||
+        (session.value !is AuthState.Login && session.value != AuthState.Unconfigured && surf.comma.android.voice.VoiceEngines.get(activity).callsWithoutComma)
     private var prepared: List<PreparedChatMessage> = emptyList()
     private var lastState: ConversationState? = null
     private var retryTargets: Map<Long, String> = emptyMap()
@@ -594,7 +597,7 @@ class LiveChatScreen(
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 calls.state.collect { call ->
-                    topBar.setCall(available = voiceAvailable, live = call.busy)
+                    topBar.setCall(available = callsAvailable, live = call.busy)
                     updateChromePatches()
                     logCall(call)
                 }
@@ -632,7 +635,7 @@ class LiveChatScreen(
     }
 
     private fun showCallButton() {
-        topBar.setCall(available = voiceAvailable, live = calls.state.value.busy)
+        topBar.setCall(available = callsAvailable, live = calls.state.value.busy)
         updateChromePatches()
     }
 
@@ -950,11 +953,14 @@ class LiveChatScreen(
 
     /**
      * Drags that start on the composer (or the keyboard gap under it) belong to it, never to the
-     * sidebar. [x] and [y] are in [root]'s coordinates.
+     * sidebar; so do those that pull a message to answer it. [x] and [y] are in [root]'s coordinates.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun excludesSidebarDragAt(x: Float, y: Float): Boolean =
-        y >= composer.y
+    fun excludesSidebarDragAt(x: Float, y: Float): Boolean {
+        if (y >= composer.y) return true
+        val origin = android.graphics.Rect()
+        root.offsetDescendantRectToMyCoords(timeline, origin)
+        return timeline.repliesByDragAt(x - origin.left, y - origin.top)
+    }
 
     /** Answers [item]'s message: the composer shows it and the next message quotes it. */
     private fun replyTo(item: PreparedChatMessage) {

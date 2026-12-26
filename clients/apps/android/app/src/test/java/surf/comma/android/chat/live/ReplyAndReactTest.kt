@@ -200,9 +200,9 @@ class ReplyAndReactTest {
     @Test fun `the page's sidebar keeps the edge and the gaps, and messages keep the rest`() {
         val row = cell("ferry leaves")
         val y = row.top + row.height / 2f
-        assertTrue(timeline.ownsHorizontalDragAt(120 * density, y))
-        assertFalse(timeline.ownsHorizontalDragAt(10 * density, y))
-        assertFalse(timeline.ownsHorizontalDragAt(120 * density, timeline.height - 4 * density))
+        assertTrue(timeline.repliesByDragAt(120 * density, y))
+        assertFalse(timeline.repliesByDragAt(10 * density, y))
+        assertFalse(timeline.repliesByDragAt(120 * density, timeline.height - 4 * density))
     }
 
     @Test fun `a reaction chosen from the menu shows on the message and goes with the next one, once`() {

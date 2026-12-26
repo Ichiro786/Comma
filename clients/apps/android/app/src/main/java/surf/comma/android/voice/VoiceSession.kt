@@ -1,6 +1,5 @@
 package surf.comma.android.voice
 
-import java.io.Closeable
 import java.io.IOException
 import java.util.ArrayDeque
 import java.util.concurrent.TimeUnit
@@ -47,7 +46,7 @@ class VoiceSession internal constructor(
     calls: Call.Factory?,
     sockets: WebSocket.Factory?,
     private val nanoTime: () -> Long,
-) : Closeable {
+) : CallEngine {
     constructor(
         credentials: VoiceCredentials,
         sink: PlaybackSink,
@@ -68,13 +67,13 @@ class VoiceSession internal constructor(
     private val startMessage = VoiceProtocol.start(versionName, displayName)
     private val versionName = versionName
     private val mutableState = MutableStateFlow(CallState())
-    val state = mutableState.asStateFlow()
+    override val state = mutableState.asStateFlow()
     private val mutableTranscripts = MutableSharedFlow<VoiceMessage.Transcript>(extraBufferCapacity = 32)
     /** Ephemeral events, never written to diagnostics or retained after the call. */
-    val transcripts = mutableTranscripts.asSharedFlow()
+    override val transcripts = mutableTranscripts.asSharedFlow()
     private val mutableDiagnostics = MutableSharedFlow<VoiceDiagnostic>(replay = 1, extraBufferCapacity = 32)
     /** Best-effort metadata only; slow observers never backpressure audio or protocol processing. */
-    val diagnostics = mutableDiagnostics.asSharedFlow()
+    override val diagnostics = mutableDiagnostics.asSharedFlow()
     private var socket: WebSocket? = null
     private val closingSockets = mutableSetOf<WebSocket>()
     private var preparing: Job? = null
@@ -112,16 +111,16 @@ class VoiceSession internal constructor(
     /** Whether [jitter] holds a measurement, for `client.metrics`. */
     private var jitterMeasured = false
 
-    fun playbackReceipts(): VoicePlaybackReceipts = synchronized(lock) {
+    override fun playbackReceipts(): VoicePlaybackReceipts = synchronized(lock) {
         VoicePlaybackReceipts(receivedMarks, acknowledgedMarks, marks.size, socket?.queueSize() ?: 0)
     }
 
-    fun uplink(): VoiceUplinkStats = synchronized(lock) {
+    override fun uplink(): VoiceUplinkStats = synchronized(lock) {
         VoiceUplinkStats(sentFrames, stalledFrames, droppedMicFrames)
     }
 
     /** Times the connection dropped during this call and was reattached. */
-    fun resumes(): Long = synchronized(lock) { resumes }
+    override fun resumes(): Long = synchronized(lock) { resumes }
 
     init {
         ownerJob.invokeOnCompletion {
@@ -136,7 +135,7 @@ class VoiceSession internal constructor(
     }
 
     /** Permission must already be granted by the owner. Repeated starts during a call are ignored. */
-    fun start() = synchronized(lock) {
+    override fun start() = synchronized(lock) {
         if (disposed) return@synchronized
         val next = CallStateReducer.reduce(state.value, CallSignal.Begin(state.value.generation + 1))
         if (next == state.value) return@synchronized
@@ -159,7 +158,7 @@ class VoiceSession internal constructor(
     }
 
     /** One 20 ms frame. Returns false for invalid size, a full 100 ms queue, mute or an inactive call. */
-    fun offerAudio(pcm: ByteArray): Boolean = synchronized(lock) {
+    override fun offerAudio(pcm: ByteArray): Boolean = synchronized(lock) {
         if (pcm.size != VoiceProtocol.FRAME_BYTES || muted || !opened || resuming ||
             state.value.phase !in setOf(CallPhase.Calling, CallPhase.Connected)) return false
         if (uplink.size >= 5) { droppedMicFrames++; return false }
@@ -167,12 +166,12 @@ class VoiceSession internal constructor(
         true
     }
 
-    fun setMuted(value: Boolean) = synchronized(lock) {
+    override fun setMuted(value: Boolean) = synchronized(lock) {
         muted = value
         if (value) uplink.clear()
     }
 
-    fun hangUp() = synchronized(lock) {
+    override fun hangUp() = synchronized(lock) {
         val generation = state.value.generation
         transition(CallSignal.HangUp(generation))
         if (state.value.phase != CallPhase.Ending || ending != null) return@synchronized
