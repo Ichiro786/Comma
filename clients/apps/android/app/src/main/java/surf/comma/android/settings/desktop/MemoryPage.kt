@@ -154,7 +154,8 @@ internal class MemoryPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.me
             saveLabel = activity.getString(R.string.memory_save),
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
-            maxLength = TEXT_LIMIT,
+            maxLength = TEXT_BYTES,
+            maxBytes = TEXT_BYTES,
             onSave = { text ->
                 apply(if (statement == null) json("op" to "add", "text" to text)
                     else json("op" to "replace", "id" to statement.id, "text" to text))
@@ -179,6 +180,7 @@ internal class MemoryPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.me
     companion object {
         const val KEY = "memory"
         private const val SEARCH_FROM = 5
-        private const val TEXT_LIMIT = 500
+        /** The server's cap on one statement. */
+        private const val TEXT_BYTES = 384
     }
 }
