@@ -792,6 +792,9 @@ class ComposerView @JvmOverloads constructor(
 
     // ---- Attachments ----
 
+    /** Adds files shared into the app to the draft, as picked ones are. */
+    fun attachShared(uris: List<Uri>) = addUris(uris)
+
     private fun addUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         if (model.remainingSlots <= 0) {

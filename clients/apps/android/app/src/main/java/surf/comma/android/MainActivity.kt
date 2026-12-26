@@ -50,6 +50,11 @@ import surf.comma.android.media.viewer.ImageViewerActivity
 import surf.comma.android.miniapps.MiniAppLinks
 import surf.comma.android.media.localViewerImage
 import surf.comma.android.notify.ReplyLink
+import surf.comma.android.entry.ComposeEntry
+import surf.comma.android.entry.SharedContent
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import surf.comma.android.notify.ReplyNotifications
 import surf.comma.android.ui.MessageActionsPopup
 import surf.comma.android.ui.widget.BackdropBlurLayout
@@ -68,6 +73,8 @@ class MainActivity : ComponentActivity() {
     // Live chat.
     private var auth: AuthRepository? = null
     private var live: LiveChatScreen? = null
+    /** A share or shortcut waiting for the chat to load. */
+    private var entry: Job? = null
     private var shell: AppShell? = null
     private var replies: ReplyNotifications? = null
     private val navigator = ChatNavigator()
@@ -134,6 +141,9 @@ class MainActivity : ComponentActivity() {
         openReply(intent)
         openCall(intent)
         openLink(intent)
+        // A recreated activity has handled its intent already.
+        if (savedInstanceState == null) openEntry(intent)
+        ComposeEntry.publishShortcut(this)
         lifecycleScope.launch { session.start() }
         // Collected for the whole activity lifetime: it must react while the sign-in page is on top.
         lifecycleScope.launch {
@@ -159,6 +169,31 @@ class MainActivity : ComponentActivity() {
         openReply(intent)
         openCall(intent)
         openLink(intent)
+        openEntry(intent)
+    }
+
+    /**
+     * A share into the app, or a shortcut to a new message: once the main chat has loaded, it comes forward, and what
+     * was shared goes into its draft for the person to send.
+     */
+    private fun openEntry(intent: Intent) {
+        val share = SharedContent.of(intent, packageName)
+        if (share == null && intent.action != ComposeEntry.ACTION) return
+        // Once only: coming back to this activity later must not add the files again.
+        intent.action = Intent.ACTION_MAIN
+        val session = auth ?: return
+        entry?.cancel()
+        entry = lifecycleScope.launch {
+            val scope = session.conversationScope.filterNotNull().first()
+            ChatGraph.conversations(this@MainActivity).state.first { it.scope === scope && it.draft != null }
+            shell?.closeRouterThreads()
+            shell?.revealRouter()
+            if (share != null) {
+                if (share.text.isNotEmpty()) live?.fillDraft(share.text, focus = false)
+                live?.attachShared(share.uris)
+            }
+            live?.focusComposer()
+        }
     }
 
     /**

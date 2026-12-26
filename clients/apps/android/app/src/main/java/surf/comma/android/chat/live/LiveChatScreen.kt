@@ -929,6 +929,9 @@ class LiveChatScreen(
 
     fun focusComposer() = composer.focusInput()
 
+    /** Adds files shared into the app to the draft; nothing is sent. */
+    fun attachShared(uris: List<android.net.Uri>) = composer.attachShared(uris)
+
     /** Puts the keyboard and the attachment panel away, e.g. as the sidebar comes out. */
     fun dismissInput() = composer.dismiss()
 
