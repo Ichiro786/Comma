@@ -74,4 +74,8 @@ internal fun replyTag(accountTag: String, conversationId: String) = "$REPLY_TAG_
 internal fun replyTagAccount(tag: String?): String? =
     tag?.takeIf { it.startsWith(REPLY_TAG_PREFIX) }?.removePrefix(REPLY_TAG_PREFIX)?.substringBefore(':')
 
+/** A request's notification, under the conversation's tag so an account switch removes it with the replies. */
+internal fun requestTag(accountTag: String, conversationId: String, requestId: String) =
+    "${replyTag(accountTag, conversationId)}:request:$requestId"
+
 private const val REPLY_TAG_PREFIX = "reply:"

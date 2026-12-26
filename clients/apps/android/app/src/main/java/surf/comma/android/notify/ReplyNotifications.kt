@@ -9,6 +9,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -269,7 +271,7 @@ class ReplyNotifications internal constructor(
             process.addObserver(androidx.lifecycle.LifecycleEventObserver { _, _ ->
                 visible.value = process.currentState.isAtLeast(Lifecycle.State.STARTED)
             })
-            return ReplyNotifications(
+            val notifications = ReplyNotifications(
                 chat = object : ChatStream {
                     override val state get() = repository.state
                     override fun setBackgroundHold(hold: Boolean) = repository.setHold(ChatView.Hold.REPLY, hold)
@@ -284,6 +286,19 @@ class ReplyNotifications internal constructor(
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                 routerThreads = { surf.comma.android.settings.SettingsGraph.local(app).state.value.routerThreads },
             )
+            // The check for after the process is gone: on while signed in with notifications on.
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+                combine(auth.state, auth.conversationScope, notifications.enabled) { state, scope, enabled ->
+                    when {
+                        !enabled || state is AuthState.Login || state == AuthState.Unconfigured -> false
+                        scope != null -> true
+                        else -> null
+                    }
+                }.filterNotNull().distinctUntilChanged().collect { wanted ->
+                    runCatching { BackgroundCheckWorker.schedule(app, wanted) }
+                }
+            }
+            return notifications
         }
     }
 }
