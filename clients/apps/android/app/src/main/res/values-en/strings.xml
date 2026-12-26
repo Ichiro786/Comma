@@ -14,7 +14,6 @@
     <string name="action_copy_code">Copy code</string>
     <string name="code_block_copy">Copy</string>
     <string name="action_select_text">Select text</string>
-    <string name="action_quote">Quote</string>
     <string name="action_share">Share</string>
     <string name="action_read_aloud">Read aloud</string>
     <string name="action_stop_reading">Stop reading</string>
@@ -69,4 +68,16 @@
     <string name="task_worker_session_state_waiting">Waiting</string>
     <string name="task_worker_session_state_error">Error</string>
     <string name="task_worker_session_state_idle">Idle</string>
+    <string name="action_reply">Reply</string>
+    <string name="composer_reply_to">Reply</string>
+    <string name="composer_reply_to_self">Reply to yourself</string>
+    <string name="composer_reply_cancel">Cancel reply</string>
+    <string name="reaction_yours">Your reaction: %1$s</string>
+    <string name="reaction_add">React with %1$s</string>
+    <string name="reaction_remove_named">Remove %1$s</string>
+    <string name="reaction_more">More emoji</string>
+    <string name="reaction_change">Change reaction</string>
+    <string name="reaction_remove">Remove reaction</string>
+    <string name="emoji_title">Emoji</string>
+    <string name="emoji_search">Search emoji</string>
 </resources>

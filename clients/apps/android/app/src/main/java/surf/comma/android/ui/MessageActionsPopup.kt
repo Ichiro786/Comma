@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Outline
+import android.graphics.Point
+import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -32,20 +34,22 @@ object MessageActionsPopup {
     private const val CARD_PADDING_DP = 6
     private const val CARD_ELEVATION_DP = 12
     private const val EDGE_DP = 12
-    private const val QUOTE_CHARS = 280
+    private const val FINGER_GAP_DP = 14
 
     /**
      * [fullBlocks] keeps Select all copying the whole message when a reference card splits its rows.
-     * [onQuote] takes the message as a Markdown quote for the composer; null where there is none.
+     * [onReply] answers the message; null where it cannot be answered. [reactions] puts the reactions over the actions.
      */
     fun show(
         anchor: View,
         item: PreparedChatMessage,
         fullBlocks: List<MessageContent> = item.contents,
-        onQuote: ((String) -> Unit)? = null,
+        onReply: (() -> Unit)? = null,
+        reactions: ReactionChoice? = null,
     ) {
         val context = anchor.context
-        val entries = entriesFor(item, fullBlocks) + passOnEntries(item, fullBlocks, onQuote != null)
+        val reply = if (onReply != null) listOf(Entry(R.string.action_reply, "", Kind.REPLY)) else emptyList()
+        val entries = reply + entriesFor(item, fullBlocks) + passOnEntries(item, fullBlocks)
         if (entries.isEmpty()) return
 
         val density = context.resources.displayMetrics.density
@@ -54,6 +58,9 @@ object MessageActionsPopup {
             setPadding(0, (CARD_PADDING_DP * density).toInt(), 0, (CARD_PADDING_DP * density).toInt())
         }
         var dismiss: () -> Unit = {}
+        reactions?.let { choice ->
+            card.addView(ReactionRow(context, choice) { dismiss() })
+        }
         entries.forEach { entry ->
             card.addView(
                 TextView(context).apply {
@@ -76,7 +83,7 @@ object MessageActionsPopup {
                             Kind.SELECT -> anchor.post {
                                 if (anchor.isAttachedToWindow) (anchor as? ChatMessageCell)?.selectText(entry.blocks)
                             }
-                            Kind.QUOTE -> onQuote?.invoke(quote(entry.text))
+                            Kind.REPLY -> onReply?.invoke()
                             Kind.SHARE -> share(context, entry.text)
                             Kind.READ_ALOUD ->
                                 if (ReadAloud.reading == entry.text) ReadAloud.stop() else ReadAloud.start(context, entry.text)
@@ -86,7 +93,8 @@ object MessageActionsPopup {
             )
         }
         val radius = context.resources.getDimension(R.dimen.radius_5xl)
-        val layer = glassLayer(anchor, card, (20 * density).toInt(), radius)
+        val place = placeFor(anchor, card)
+        val layer = glassLayer(anchor, card, place, radius)
         if (layer != null) {
             dismiss = layer.dismiss
             return
@@ -108,20 +116,38 @@ object MessageActionsPopup {
             elevation = CARD_ELEVATION_DP * density
         }
         dismiss = popup::dismiss
-        popup.showAsDropDown(anchor, (20 * density).toInt(), -(anchor.height / 2))
+        popup.showAtLocation(anchor, Gravity.NO_GRAVITY, place.x, place.y)
+    }
+
+    /** Where [card] goes in the window: under the finger that held the message, or over it when there is no room. */
+    private fun placeFor(anchor: View, card: View): Point {
+        val density = card.resources.displayMetrics.density
+        val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        card.measure(spec, spec)
+        val location = IntArray(2).also(anchor::getLocationInWindow)
+        val press = (anchor as? ChatMessageCell)?.pressPoint ?: PointF(anchor.width / 2f, anchor.height / 2f)
+        val fingerX = location[0] + press.x.toInt()
+        val fingerY = location[1] + press.y.toInt()
+        val root = anchor.rootView
+        val edge = (EDGE_DP * density).toInt()
+        val gap = (FINGER_GAP_DP * density).toInt()
+        // The bars at the top and the bottom are not the menu's.
+        val bars = root.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
+        val top = edge + (bars?.top ?: 0)
+        val bottom = root.height - edge - (bars?.bottom ?: 0)
+        val below = fingerY + gap
+        val y = if (below + card.measuredHeight <= bottom) below else fingerY - gap - card.measuredHeight
+        return Point(
+            (fingerX - card.measuredWidth / 3).coerceIn(edge, maxOf(edge, root.width - card.measuredWidth - edge)),
+            y.coerceIn(top, maxOf(top, bottom - card.measuredHeight)),
+        )
     }
 
     private class Shown(val dismiss: () -> Unit)
 
-    /** Shows [card] on the experimental glass where the drop-down would put it; null when it cannot be there. */
-    private fun glassLayer(anchor: View, card: LinearLayout, offsetX: Int, radius: Float): Shown? {
-        val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        card.measure(spec, spec)
-        val location = IntArray(2).also(anchor::getLocationInWindow)
-        val root = anchor.rootView
-        val edge = (EDGE_DP * card.resources.displayMetrics.density).toInt()
-        val x = (location[0] + offsetX).coerceIn(edge, maxOf(edge, root.width - card.measuredWidth - edge))
-        val y = (location[1] + anchor.height / 2).coerceIn(edge, maxOf(edge, root.height - card.measuredHeight - edge))
+    /** Shows [card] on the glass at [place]; null when it cannot be there. */
+    private fun glassLayer(anchor: View, card: LinearLayout, place: Point, radius: Float): Shown? {
+        val (x, y) = place.x to place.y
         val bounds = RectF(x.toFloat(), y.toFloat(), (x + card.measuredWidth).toFloat(), (y + card.measuredHeight).toFloat())
         val layer = GlassMenuLayer.over(anchor, bounds) ?: return null
         card.background = layer.backdrop(bounds, radius)
@@ -135,7 +161,7 @@ object MessageActionsPopup {
         return Shown(layer::dismiss)
     }
 
-    internal enum class Kind { COPY, SELECT, QUOTE, SHARE, READ_ALOUD }
+    internal enum class Kind { COPY, SELECT, REPLY, SHARE, READ_ALOUD }
 
     /** [Kind.SELECT] starts selection in the current bubble instead of copying immediately. */
     internal data class Entry(
@@ -163,21 +189,14 @@ object MessageActionsPopup {
     }
 
     /** What takes the message's words elsewhere, after the copy actions. */
-    internal fun passOnEntries(item: PreparedChatMessage, fullBlocks: List<MessageContent>, canQuote: Boolean): List<Entry> {
+    internal fun passOnEntries(item: PreparedChatMessage, fullBlocks: List<MessageContent>): List<Entry> {
         val words = SelectableText.build(fullBlocks.ifEmpty { item.contents }).toString().trim()
         if (words.isEmpty()) return emptyList()
         return buildList {
-            if (canQuote) add(Entry(R.string.action_quote, words, Kind.QUOTE))
             add(Entry(R.string.action_share, words, Kind.SHARE))
             add(Entry(if (ReadAloud.reading == words) R.string.action_stop_reading else R.string.action_read_aloud,
                 words, Kind.READ_ALOUD))
         }
-    }
-
-    /** The start of [text] as a Markdown quote, with the line the reply begins on. */
-    internal fun quote(text: String): String {
-        val shown = if (text.length <= QUOTE_CHARS) text else text.take(QUOTE_CHARS).trimEnd() + "…"
-        return shown.lines().filter { it.isNotBlank() }.joinToString("\n") { "> $it" } + "\n\n"
     }
 
     private fun share(context: Context, text: String) {

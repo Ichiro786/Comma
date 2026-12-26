@@ -907,6 +907,18 @@ Implementation: [contract](../../systems/apps/salix_im/lib/salix_im/question_car
 [ingress](../../systems/apps/salix_im/lib/salix_im/provider_http.ex),
 [Lark ingress](../../systems/apps/salix_im/lib/salix_im/lark_inbound.ex).
 
+### Message Reaction
+
+A Message Reaction is the account's emoji on one Message. No existing concept can hold it: a Message would start a turn, and a Reply needs words.
+Identity: account, Conversation and Message ID. A Message has at most one reaction from the account.
+Owner: the device. The Android app keeps at most 500 for each Conversation. The server stores no reaction, so other devices do not show it and an Agent cannot set one.
+Lifecycle: the person sets, changes or removes it. Each change waits on the device until the person's next Message.
+The client core then adds the change to the end of that Message in a `<user-reminder>` block with `<message_reactions_context>`. The Agent reads the block. Clients with this core do not show it; an earlier client shows it as text.
+A reaction starts no turn and grants no authority.
+Implementation: [store](../../clients/apps/android/app/src/main/java/surf/comma/android/conversation/MessageReactions.kt),
+[format](../../clients/packages/core/src/chat/model/protocol.ts),
+[reader](../../clients/packages/core/src/chat/model/userMessageText.ts).
+
 ## 4. Tasks
 
 | Concept | Meaning and boundary |

@@ -98,6 +98,17 @@ class ComposerView @JvmOverloads constructor(
 
     // ---- Public API ----
 
+    /** The message being answered, shown over the field; null answers none. The host keeps and clears it. */
+    var reply: ComposerReply? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            render(animate = true)
+        }
+
+    /** The cross on [reply] was tapped. */
+    var onReplyCancelled: (() -> Unit)? = null
+
     /** Send tapped. The input still holds the text while this runs; see [captureSendSnapshot]. */
     var onSend: ((text: String, attachments: List<ComposerAttachment>) -> Unit)? = null
 
@@ -244,6 +255,9 @@ class ComposerView @JvmOverloads constructor(
     /** Actual capsule edge in the parent, including the current keyboard/panel translation. */
     val capsuleTop: Float get() = y + pill.y
 
+    /** Puts the caret in the field and brings the keyboard up. */
+    fun focus() = focusInput()
+
     /**
      * Adds [text] to the draft after a blank line and, with [focus], raises the keyboard on it. The member sends it;
      * nothing is sent here. The added words fade in where they land.
@@ -360,6 +374,7 @@ class ComposerView @JvmOverloads constructor(
     private val pill = ComposerPill(context, style)
     private val stripScroll = ScrollContainer(context).apply { orientation = ScrollContainer.HORIZONTAL }
     private val strip = LinearLayout(context)
+    private val replyBar = ComposerReplyBar(context, style) { onReplyCancelled?.invoke() }
     private val plusButton = iconButton(R.drawable.ic_composer_plus, R.string.composer_attach)
 
     /** Standing apart from the field, the button presses as glass of its own. */
@@ -460,6 +475,7 @@ class ComposerView @JvmOverloads constructor(
             addView(strip, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         }
         strip.orientation = LinearLayout.HORIZONTAL
+        pill.addView(replyBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         pill.addView(stripScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val button = style.dp(BUTTON_DP)
@@ -589,7 +605,7 @@ class ComposerView @JvmOverloads constructor(
         }
     }
 
-    private fun expanded(): Boolean = !dictation.busy && (editText.hasFocus() || model.attachments.isNotEmpty())
+    private fun expanded(): Boolean = !dictation.busy && (editText.hasFocus() || model.attachments.isNotEmpty() || reply != null)
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -598,7 +614,7 @@ class ComposerView @JvmOverloads constructor(
 
     private fun compactHeight() = resources.configuration.screenHeightDp < 480
 
-    private fun draftNeedsOwnRow(): Boolean = expanded() && (!compactHeight() || model.attachments.isNotEmpty())
+    private fun draftNeedsOwnRow(): Boolean = expanded() && (!compactHeight() || model.attachments.isNotEmpty() || reply != null)
 
     private var plusOnCard: Boolean? = null
 
@@ -689,6 +705,7 @@ class ComposerView @JvmOverloads constructor(
 
     private fun render(animate: Boolean) {
         val animated = animate && ComposerStyle.motionEnabled && isLaidOut
+        replyBar.bind(reply.takeIf { !dictation.busy })
         stripScroll.visibility = if (model.attachments.isNotEmpty() && !dictation.busy) VISIBLE else GONE
         row.refresh(animate = false)
 

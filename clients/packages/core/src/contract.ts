@@ -8681,6 +8681,10 @@ export interface Calls {
       skills?: { location: string }[];
       /** Text sent as attachments, such as Routine items, each with the app it came from, after the text's quotes. */
       attachedTexts?: { source?: string; text: string }[];
+      /** Passages of this conversation the message answers: they lead it, as every client shows a quote. */
+      quotes?: string[];
+      /** The person's reactions to messages since their last one: the Agent reads them, no client shows them. */
+      reactions?: { emoji?: string; author: "agent" | "user"; excerpt: string }[];
       /** Files that go with this message alone, apart from the draft, such as an inspected element's screenshot. */
       files?: { name: string; size: number; bytes: Uint8Array }[];
     };

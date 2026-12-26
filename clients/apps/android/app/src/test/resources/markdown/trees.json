@@ -3703,6 +3703,14 @@
    ]
   ]
  ],
+ "parts:[{\"kind\":\"markdown\",\"text\":\"Something else entirely.\"}]": [
+  [
+   "p",
+   [
+    "Something else entirely."
+   ]
+  ]
+ ],
  "parts:[{\"kind\":\"markdown\",\"text\":\"Step 1: search with `SLACK_SEARCH_MESSAGES` between after: and before:, then summarise every channel.\\n\\nStep 2: search with `SLACK_SEARCH_MESSAGES` between after: and before:, then summarise every channel.\\n\\nStep 3: search with `SLACK_SEARCH_MESSAGES` between after: and before:, then summarise every channel.\\n\\nStep 4: search with `SLACK_SEARCH_MESSAGES` between after: and before:, then summarise every channel.\\n\\nStep 5: search with `SLACK_SEARCH_MESSAGES` between after: and before:, then summarise every channel.\\n\\nStep 6: search with `SLACK_SEARCH_MESSAGES` between after: and before:, then summarise every channel.\\n\\nStep 7: search with `SLACK_SEARCH_MESSAGES` between after: and before:, then summarise every channel.\\n\\nStep 8: search with `SLACK_SEARCH_MESSAGES` between after: and before:, then summarise every channel.\\n\\nStep 9: search with `SLACK_SEARCH_MESSAGES` between after: and before:, then summarise every channel.\\n\\nStep 10: search with `SLACK_SEARCH_MESSAGES` between after: and before:, then summarise every channel.\"}]": [
   [
    "p",
@@ -3843,6 +3851,36 @@
    ]
   ]
  ],
+ "parts:[{\"kind\":\"markdown\",\"text\":\"The **last** ferry leaves at 18:40 from pier 3.\"}]": [
+  [
+   "p",
+   [
+    "The ",
+    [
+     "b",
+     [
+      "last"
+     ]
+    ],
+    " ferry leaves at 18:40 from pier 3."
+   ]
+  ]
+ ],
+ "parts:[{\"kind\":\"markdown\",\"text\":\"The **last** ferry leaves at 18:40.\"}]": [
+  [
+   "p",
+   [
+    "The ",
+    [
+     "b",
+     [
+      "last"
+     ]
+    ],
+    " ferry leaves at 18:40."
+   ]
+  ]
+ ],
  "parts:[{\"kind\":\"markdown\",\"text\":\"Time window: today. Output: the summary.\"}]": [
   [
    "p",
@@ -3905,6 +3943,14 @@
    "p",
    [
     "done"
+   ]
+  ]
+ ],
+ "parts:[{\"kind\":\"markdown\",\"text\":\"hi\"}]": [
+  [
+   "p",
+   [
+    "hi"
    ]
   ]
  ],

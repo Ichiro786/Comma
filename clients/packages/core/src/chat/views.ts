@@ -40,7 +40,12 @@ import type { ChatCoordinator } from "./coordinator/ChatCoordinator.ts";
 import type { ChatEnv } from "./env.ts";
 import type { ConversationChannelState } from "./model/conversationChannel.ts";
 import { pickQuota } from "./model/attachmentQuota.ts";
-import { attachTextsToMessage, MAX_ATTACHMENTS_PER_MESSAGE } from "./model/protocol.ts";
+import {
+  attachTextsToMessage,
+  composeMessageWithQuotes,
+  composeMessageWithReactions,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+} from "./model/protocol.ts";
 import {
   isPictureOf,
   SCREEN_PICTURE_TYPES,
@@ -148,6 +153,19 @@ const targetSchema = lazySchema(() =>
   })
 );
 
+/** What a view's message says on the wire: its quotes, the texts attached to it, its words, then its reactions. */
+function outgoingText(i: z.output<typeof sendSchema>) {
+  const quoted = composeMessageWithQuotes(i.text, i.quotes ?? []);
+  const whole = i.attachedTexts?.length
+    ? attachTextsToMessage(quoted, i.attachedTexts)
+    : quoted;
+  // Files alone and commands are read by their exact text: nothing follows it.
+  const words = i.text.trim();
+  return words === "" || words.startsWith("/")
+    ? whole
+    : composeMessageWithReactions(whole, i.reactions ?? []);
+}
+
 const sendSchema = lazySchema(() =>
   targetSchema.extend({
     text: z.string(),
@@ -163,6 +181,17 @@ const sendSchema = lazySchema(() =>
         z.object({ source: z.string().min(1).optional(), text: z.string().min(1) })
       )
       .max(50)
+      .optional(),
+    quotes: z.array(z.string().min(1).max(4_000)).max(10).optional(),
+    reactions: z
+      .array(
+        z.object({
+          emoji: z.string().min(1).max(32).optional(),
+          author: z.enum(["agent", "user"]),
+          excerpt: z.string().max(1_000),
+        })
+      )
+      .max(20)
       .optional(),
     files: z
       .array(
@@ -571,9 +600,7 @@ export class ChatViews {
       ),
       on("chatView.send", sendSchema, (v, i, call) =>
         sendNow(v, call, {
-          text: i.attachedTexts?.length
-            ? attachTextsToMessage(i.text, i.attachedTexts)
-            : i.text,
+          text: outgoingText(i),
           ...(i.consumeDraft === false ? { consumeDraft: false } : {}),
           ...(i.clientRequestId ? { clientRequestId: i.clientRequestId } : {}),
           ...(i.replyToMessageId ? { replyToMessageId: i.replyToMessageId } : {}),

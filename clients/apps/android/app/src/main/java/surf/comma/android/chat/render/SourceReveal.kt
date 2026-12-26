@@ -43,14 +43,13 @@ internal class SourceReveal(private val timeline: ChatTimelineView) {
 
     fun onTouch(event: MotionEvent): Boolean = drag.onTouch(event)
 
-    /** The person's own rows move; the agent's stay. */
-    fun place(child: View) {
-        child.translationX = if (timeline.rowOf(child)?.message?.role == ChatRole.USER) -travelPx else 0f
-    }
+    /** How far [child] is moved to the left: the person's own rows move; the agent's stay. */
+    fun offsetOf(child: View): Float =
+        if (travelPx != 0f && timeline.rowOf(child)?.message?.role == ChatRole.USER) travelPx else 0f
 
     private fun setTravel(value: Float) {
         travelPx = value
-        for (index in 0 until timeline.childCount) place(timeline.getChildAt(index))
+        for (index in 0 until timeline.childCount) timeline.placeSideways(timeline.getChildAt(index))
         timeline.invalidate()
     }
 

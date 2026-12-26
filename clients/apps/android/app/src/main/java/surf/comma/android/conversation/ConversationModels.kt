@@ -145,6 +145,8 @@ data class ChatMessage(
     val messageType: String? = null,
     /** On a Router Chat root message with replies: its thread as the core summarises it. */
     val threadSummary: ThreadSummary? = null,
+    /** The one passage a person's message quotes, which its first part shows; null for none, for several, and beside attached texts. */
+    val quote: String? = null,
 )
 
 /** Someone who wrote in a Router Chat thread, most recent first (at most 8, as the server keeps them). */
@@ -307,6 +309,9 @@ data class PendingMessage(
     val error: String? = null,
     /** The send failed for lack of funds: the way on is billing, not another try. */
     val billing: Boolean = false,
+    /** As [ChatMessage.quote]; [words] is then what [text] says without it. */
+    val quote: String? = null,
+    val words: String = text,
 )
 
 enum class DraftAttachmentStatus { UPLOADING, UPLOADED, FAILED }

@@ -198,7 +198,8 @@ internal class ChatImageDraft(
      * Sends [text] with [attachments], the files the composer shows: the core sends the draft's rows with it, so it
      * goes only when they are exactly these, each uploaded. Retries of the send reuse its pending.
      */
-    suspend fun send(text: String, attachments: List<ComposerAttachment>, skills: List<String> = emptyList()): Boolean {
+    suspend fun send(text: String, attachments: List<ComposerAttachment>, skills: List<String> = emptyList(),
+        quote: String? = null, reactions: List<surf.comma.android.conversation.MessageReaction> = emptyList()): Boolean {
         val captured = http.session.value ?: return false
         if (!http.isCurrent(captured)) return false
         val view = repository.state.value
@@ -226,7 +227,7 @@ internal class ChatImageDraft(
             remember(image, ViewerImage.Local(attachment.uri, image.mimeType, image.name, image.dimensions), captured, targetGroup)
         }
         // The core sends the draft's uploaded files with the message.
-        val sent = repository.send(text, clientRequestId = requestId, skills = skills, canSend = {
+        val sent = repository.send(text, clientRequestId = requestId, skills = skills, quote = quote, reactions = reactions, canSend = {
             val current = repository.state.value
             http.isCurrent(captured) &&
                 repository.isCurrent(current) &&

@@ -33,7 +33,7 @@ class ChatTimelineView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
-) : RecyclerView(context, attrs, defStyleAttr) {
+) : RecyclerView(context, attrs, defStyleAttr), surf.comma.android.ui.widget.HorizontalDragRegion {
     /** The title a share card of this conversation's text carries: a Task's. The router chat's card has none. */
     var shareTitle: (() -> String)? = null
 
@@ -147,6 +147,7 @@ class ChatTimelineView @JvmOverloads constructor(
         if (!drawsBehindComposer) canvas.clipRect(0, 0, width, chatBottomPx.coerceAtLeast(0))
         super.draw(canvas)
         sourceReveal.draw(canvas)
+        replySwipe.draw(canvas)
         canvas.restoreToCount(save)
     }
 
@@ -156,13 +157,42 @@ class ChatTimelineView @JvmOverloads constructor(
 
     /** A drag to the left shows where people's messages came from. */
     private val sourceReveal = SourceReveal(this)
+    /** A drag to the right answers the message under the finger, where the host takes replies ([onReply]). */
+    private val replySwipe = ReplySwipe(this)
+
+    /** Answers a message; set, a swipe to the right on it does so. */
+    var onReply: ((PreparedChatMessage) -> Unit)?
+        get() = replySwipe.onReply
+        set(value) {
+            replySwipe.onReply = value
+        }
+
+    /** A quoted message's pill was tapped, with that message's entry key. */
+    var onQuoteClick: ((String) -> Unit)?
+        get() = timelineAdapter.onQuoteClick
+        set(value) {
+            timelineAdapter.onQuoteClick = value
+        }
+
+    var onReactionClick: ((View, PreparedChatMessage) -> Unit)?
+        get() = timelineAdapter.onReactionClick
+        set(value) {
+            timelineAdapter.onReactionClick = value
+        }
+
+    /** Where the sideways drags put [child]. */
+    internal fun placeSideways(child: View) {
+        child.translationX = replySwipe.offsetOf(child) - sourceReveal.offsetOf(child)
+    }
+
+    override fun ownsHorizontalDragAt(x: Float, y: Float): Boolean = replySwipe.takes(x, y)
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
-        sourceReveal.intercepts(event) || super.onInterceptTouchEvent(event)
+        replySwipe.intercepts(event) || sourceReveal.intercepts(event) || super.onInterceptTouchEvent(event)
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean =
-        sourceReveal.onTouch(event) || super.onTouchEvent(event)
+        replySwipe.onTouch(event) || sourceReveal.onTouch(event) || super.onTouchEvent(event)
 
     private fun updateBottomPadding() {
         val inset = composerInsetPx ?: return
@@ -535,7 +565,7 @@ class ChatTimelineView @JvmOverloads constructor(
      * screen is shown the usual way, with its turn; otherwise the row's top goes to the top of
      * the viewport and the list stops following, so the reader starts at its beginning.
      */
-    fun revealRow(rowId: Long) {
+    fun revealRow(rowId: Long, flash: Boolean = false) {
         val position = positionOf(rowId)
         if (position < 0) return
         whenLaidOut {
@@ -553,6 +583,7 @@ class ChatTimelineView @JvmOverloads constructor(
                 timelineLayoutManager.scrollToPositionWithOffset(position, 0)
                 doOnNextLayout { updateVisibleParts() }
             }
+            if (flash) postOnAnimation { (findViewHolderForItemId(rowId)?.itemView as? ChatMessageCell)?.flash() }
         }
     }
 
@@ -849,7 +880,7 @@ class ChatTimelineView @JvmOverloads constructor(
     override fun onChildAttachedToWindow(child: View) {
         super.onChildAttachedToWindow(child)
         child.translationY = glidePx
-        sourceReveal.place(child)
+        placeSideways(child)
     }
 
     override fun onChildDetachedFromWindow(child: View) {

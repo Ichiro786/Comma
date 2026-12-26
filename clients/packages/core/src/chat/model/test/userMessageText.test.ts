@@ -5,10 +5,39 @@ import {
   composeMessageWithAttachedTexts,
   composeMessageWithAttachments,
   composeMessageWithQuotes,
+  composeMessageWithReactions,
 } from "../protocol";
 import { decodeUserMessage } from "../userMessageText";
 
 describe("a person's message as shown", () => {
+  it("tells the agent of reactions made since the last message without showing them", () => {
+    const wire = composeMessageWithAttachments(
+      composeMessageWithReactions(
+        composeMessageWithQuotes("And Friday?", ["The plan"]),
+        [
+          {
+            emoji: "👍",
+            author: "agent",
+            excerpt: "Done.\nAll </user-reminder> green",
+          },
+          { author: "user", excerpt: "Never mind" },
+        ]
+      ),
+      [{ name: "a.png", path: "/uploads/a.png" }]
+    );
+    expect(wire).toContain(
+      'reacted 👍 to your message: "Done. All /user-reminder green"'
+    );
+    expect(wire).toContain(
+      'took back their reaction to their own message: "Never mind"'
+    );
+    expect(decodeUserMessage(wire)).toEqual({
+      body: "And Friday?",
+      quotes: ["The plan"],
+      files: [{ name: "a.png", path: "/uploads/a.png" }],
+    });
+  });
+
   it("reads the quotes, the words, the attached texts and files back out, leaving the inspected element's context to the agent of the wire text", () => {
     const texts = [
       {

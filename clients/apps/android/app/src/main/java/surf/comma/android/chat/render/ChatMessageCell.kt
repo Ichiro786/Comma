@@ -110,6 +110,26 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
     /** A reply preview pill above an assistant reply was tapped: loaded entry key (if any) and target message id. */
     var onReplyPreviewClick: ((String?, String) -> Unit)? = null
 
+    /** The pill of a message the person quoted was tapped: the quoted message's entry key. */
+    var onQuoteClick: ((String) -> Unit)? = null
+    /** The reaction chip was tapped. */
+    var onReactionClick: ((PreparedChatMessage) -> Unit)? = null
+    private val chip = ReactionChip(context)
+    /** Where the last long press landed, in this cell. */
+    internal var pressPoint = PointF()
+        private set
+    /** A jumped-to message lights up, then fades. */
+    private var flash = 0f
+
+    /** Lights the message up for someone who jumped to it. */
+    fun flash() {
+        android.animation.ValueAnimator.ofFloat(1f, 1f, 0f).apply {
+            duration = FLASH_MS
+            addUpdateListener { flash = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
     private val density = resources.displayMetrics.density
     private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bubbleBounds = RectF()
@@ -188,6 +208,7 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
                 if (TypingBubble.isTypingRow(item)) return
                 if (actionHits.any { it.contains(event.x, event.y) }) return
                 selectionAnchor = PointF(event.x, event.y)
+                pressPoint = PointF(event.x, event.y)
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 onLongPress?.invoke(item)
             }
@@ -317,7 +338,7 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
         lastVisibleBlock = -1
         // 格子本体不再是重试按钮：读一半失败回答随手一点就重发过一次请求。
         actionMessageId = item.message.id.takeIf { item.actions.isNotEmpty() }
-        isClickable = actionMessageId != null || item.imageSources.isNotEmpty() || item.brief?.expandable == true || item.replyPreview != null
+        isClickable = actionMessageId != null || item.imageSources.isNotEmpty() || item.brief?.expandable == true || item.replyPreview != null || item.reaction != null
         isLongClickable = true
         val stateDescription = when (item.message.status) {
             MessageStatus.FAILED -> ". Failed: ${item.message.statusDetail.orEmpty()}"
@@ -333,7 +354,7 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
             ChatRole.AGENT -> if (TypingBubble.isTypingRow(item)) "Agent is replying" else
                 "${item.message.otherWriterName ?: "Agent"}$sourceNote: ${item.message.text}$stateDescription"
             ChatRole.SYSTEM -> "System$sourceNote: ${item.message.text}"
-        }
+        } + item.reaction?.let { ". " + context.getString(R.string.reaction_yours, it.emoji) }.orEmpty()
         requestLayout()
         invalidate()
     }
@@ -380,18 +401,34 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
         return preview.takeIf { x in left..(left + it.widthPx) && y in top..(top + it.heightPx) }
     }
 
+    private fun reactionLeft(item: PreparedChatMessage, chip: PreparedReaction): Float = columnLeftOf(item) + chip.insetPx
+
+    /** Whether the reaction chip is at ([x], [y]), with room for a finger around it. */
+    private fun reactionAt(x: Float, y: Float): Boolean {
+        val item = prepared ?: return false
+        val chip = item.reaction ?: return false
+        val left = reactionLeft(item, chip)
+        val slack = 6 * density
+        return x in left - slack..left + chip.widthPx + slack && y in chip.topPx - slack / 2..chip.topPx + chip.heightPx + slack
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = actionHits.indexOfFirst { it.contains(event.x, event.y) }
         val copy = copyHits.indexOfFirst { it.contains(event.x, event.y) }
         val preview = replyPreviewAt(event.x, event.y)
+        val reaction = reactionAt(event.x, event.y)
         return when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> action >= 0 || copy >= 0 || preview != null || isLongClickable
+            MotionEvent.ACTION_DOWN -> action >= 0 || copy >= 0 || preview != null || reaction || isLongClickable
             MotionEvent.ACTION_UP -> {
                 if (copy >= 0) {
                     onCopyCode?.invoke(copyTexts[copy])
                     performClick()
+                } else if (reaction) {
+                    prepared?.let { onReactionClick?.invoke(it) }
+                    performClick()
                 } else if (preview != null) {
-                    onReplyPreviewClick?.invoke(preview.targetKey, preview.targetMessageId)
+                    if (preview.quotes && preview.targetKey != null) onQuoteClick?.invoke(preview.targetKey)
+                    else onReplyPreviewClick?.invoke(preview.targetKey, preview.targetMessageId)
                     performClick()
                 } else if (action >= 0) {
                     actionMessageId?.let { messageId ->
@@ -404,7 +441,7 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
                         performClick()
                     }
                 }
-                action >= 0 || copy >= 0 || preview != null
+                action >= 0 || copy >= 0 || preview != null || reaction
             }
             else -> super.onTouchEvent(event)
         }
@@ -662,6 +699,8 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
         if (briefCut != null) canvas.restore()
         drawVoiceMarker(canvas, item, columnLeft)
         drawDeviceMarker(canvas, item, columnLeft)
+        item.reaction?.let { chip.draw(canvas, it, reactionLeft(item, it)) }
+        if (flash > 0f) drawFlash(canvas, item, columnLeft)
         drawActions(canvas, item)
         drawSendFailure(canvas, item, columnLeft)
         if (replyError && item.message.retryable) drawReplyRetry(canvas, item, columnLeft)
@@ -721,6 +760,15 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
         )
         drawable.alpha = (255 * item.contentAlpha).toInt().coerceIn(0, 255)
         drawable.draw(canvas)
+    }
+
+    private fun drawFlash(canvas: Canvas, item: PreparedChatMessage, columnLeft: Float) {
+        markerPaint.color = color(R.color.token_text_primary)
+        markerPaint.alpha = (FLASH_ALPHA * flash).toInt()
+        bubbleBounds.set(columnLeft, item.bubbleTopPx.toFloat(), columnLeft + contentWidth(item),
+            (if (item.drawBubble) item.bubbleTopPx + item.bubbleHeightPx else item.cellHeightPx).toFloat())
+        canvas.drawRoundRect(bubbleBounds, item.cornerRadiusPx, item.cornerRadiusPx, markerPaint)
+        markerPaint.alpha = 255
     }
 
     /** [bubbleBounds] and the tail on the speaker's side, as one shape. */
@@ -1326,6 +1374,8 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
         /** Below a brief's title, taps still count as the title's. */
         const val BRIEF_TITLE_HIT_DP = 6f
         const val BRIEF_FADE_DP = 24f
+        const val FLASH_MS = 1_100L
+        const val FLASH_ALPHA = 46
         const val BRIEF_HEIGHT_STEP = 0.5f
         val BRIEF_HEIGHT = object : FloatPropertyCompat<ChatMessageCell>("briefHeight") {
             override fun getValue(cell: ChatMessageCell): Float = cell.briefHeight
