@@ -18,6 +18,8 @@
     <string name="settings_media_picker_app">Comma 内置</string>
     <string name="settings_media_picker_system">系统</string>
     <string name="media_picker_close_preview">关闭预览</string>
+    <string name="media_picker_search">搜索</string>
+    <string name="media_picker_search_hint">名称、文件夹或日期（2025-03）</string>
     <plurals name="media_picker_add">
         <item quantity="other">添加 %d 项</item>
     </plurals>

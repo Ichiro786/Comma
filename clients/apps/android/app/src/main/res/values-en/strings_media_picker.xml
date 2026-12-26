@@ -18,6 +18,8 @@
     <string name="settings_media_picker_app">In Comma</string>
     <string name="settings_media_picker_system">System</string>
     <string name="media_picker_close_preview">Close preview</string>
+    <string name="media_picker_search">Search</string>
+    <string name="media_picker_search_hint">Name, folder or date (2025-03)</string>
     <plurals name="media_picker_add">
         <item quantity="one">Add %d item</item>
         <item quantity="other">Add %d items</item>

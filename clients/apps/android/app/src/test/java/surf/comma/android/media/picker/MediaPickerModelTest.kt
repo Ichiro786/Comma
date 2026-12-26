@@ -43,14 +43,44 @@ class MediaPickerModelTest {
     fun rowsGroupByDayThenMonthWithTheCameraFirst() {
         val items = listOf(item(1), item(2), item(3), item(4), item(5, today.minusDays(1)),
             item(6, LocalDate.of(2026, 1, 20)), item(7, LocalDate.of(2026, 1, 2)))
-        val rows = mediaRows(items, 4, camera = true, today, ZoneOffset.UTC)
-        val shown = rows.map { row ->
-            when (row) {
-                is MediaRow.Heading -> row.kind.name
-                is MediaRow.Cells -> (if (row.camera) "camera+" else "") + row.items.map { it.id }
-            }
-        }
+        val rows = MediaRows(4, camera = true, today, ZoneOffset.UTC).apply { append(items) }
+        val shown = shown(rows)
         assertEquals(listOf("TODAY", "camera+[1, 2, 3]", "[4]", "YESTERDAY", "[5]", "MONTH", "[6, 7]"), shown)
+    }
+
+    private fun shown(rows: MediaRows) = rows.all().map { row ->
+        when (row) {
+            is MediaRow.Heading -> row.kind.name
+            is MediaRow.Cells -> (if (row.camera) "camera+" else "") + row.items.map { it.id }
+        }
+    }
+
+    @Test
+    fun aGridReadInPagesIsTheOneReadAtOnceAndKeepsTheRowsItHad() {
+        val items = (1L..60).map { item(it, today.minusDays(it / 9)) }
+        val whole = MediaRows(4, camera = true, today, ZoneOffset.UTC).apply { append(items) }
+        for (page in 1..17) {
+            val paged = MediaRows(4, camera = true, today, ZoneOffset.UTC)
+            for (part in items.chunked(page)) {
+                val before = paged.all().toList()
+                val change = paged.append(part)
+                assertEquals(before.size + change.added, paged.size)
+                for (index in before.indices) if (index != change.changed) assertEquals(before[index], paged[index])
+            }
+            assertEquals("in pages of $page", shown(whole), shown(paged))
+        }
+        val ids = whole.all().map { it.id }
+        assertEquals("every row has an id of its own", ids.size, ids.toSet().size)
+    }
+
+    @Test
+    fun aSearchedDateIsItsWholeYearMonthOrDay() {
+        fun at(day: LocalDate) = day.atStartOfDay(ZoneOffset.UTC).toEpochSecond()
+        assertEquals(at(LocalDate.of(2025, 1, 1)) to at(LocalDate.of(2026, 1, 1)), mediaPeriod("2025", ZoneOffset.UTC))
+        assertEquals(at(LocalDate.of(2025, 12, 1)) to at(LocalDate.of(2026, 1, 1)), mediaPeriod("2025-12", ZoneOffset.UTC))
+        assertEquals(at(LocalDate.of(2025, 3, 8)) to at(LocalDate.of(2025, 3, 9)), mediaPeriod("2025/3/8", ZoneOffset.UTC))
+        assertEquals(null, mediaPeriod("2025-13", ZoneOffset.UTC))
+        assertEquals(null, mediaPeriod("IMG-2025", ZoneOffset.UTC))
     }
 
     @Test

@@ -582,9 +582,9 @@ class ComposerViewTest {
         RuntimeEnvironment.setQualifiers("+night")
         withComposer { activity, _, composer ->
             val pill = composer.getChildAt(0) as ComposerPill
-            assertEquals(0xFF303030.toInt(), activity.getColor(R.color.token_composer_bg))
-            assertEquals(0xFF4F4F4F.toInt(), activity.getColor(R.color.token_composer_border))
-            assertEquals(0xFF303030.toInt(), ((pill.background as android.graphics.drawable.InsetDrawable).drawable as android.graphics.drawable.GradientDrawable).color?.defaultColor)
+            assertEquals(0xFF141516.toInt(), activity.getColor(R.color.token_composer_bg))
+            assertEquals(0xFF2E3033.toInt(), activity.getColor(R.color.token_composer_border))
+            assertEquals(0xFF141516.toInt(), ((pill.background as android.graphics.drawable.InsetDrawable).drawable as android.graphics.drawable.GradientDrawable).color?.defaultColor)
         }
     }
 

@@ -32,6 +32,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -41,6 +42,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
@@ -69,6 +71,7 @@ import java.util.UUID
 import surf.comma.android.ui.widget.GlassPress
 import surf.comma.android.ui.widget.GlassShape
 import surf.comma.android.ui.widget.LiquidGlass
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
@@ -393,6 +396,14 @@ class ComposerView @JvmOverloads constructor(
     }, onDismiss = { closeMenu() })
 
     private val backCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            if (menu.shown) menu.followBack(backEvent.progress)
+        }
+
+        override fun handleOnBackCancelled() {
+            if (menu.shown) menu.cancelBack()
+        }
+
         override fun handleOnBackPressed() = if (menu.shown) closeMenu() else dictation.cancel()
     }
 
@@ -458,6 +469,7 @@ class ComposerView @JvmOverloads constructor(
         plusButton.setOnClickListener {
             if (dictation.busy) dictation.cancel() else if (menu.shown) closeMenu() else openMenu()
         }
+        plusButton.setOnTouchListener(PlusSlide())
         leading.addView(plusButton, LayoutParams(button, button, Gravity.CENTER))
 
         val center = FrameLayout(context)
@@ -1018,9 +1030,57 @@ class ComposerView @JvmOverloads constructor(
         // Above everything the host added after the composer (the task pill, for one).
         menu.bringToFront()
         applyTranslation()
-        menu.show()
+        menu.show(plusButton)
+        plusButton.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
         rotatePlus()
         render(animate = true)
+    }
+
+    /** A finger held on "+", or drawn up from it, opens the menu and goes on to a row without letting go. */
+    private inner class PlusSlide : OnTouchListener {
+        private var x = 0f
+        private var y = 0f
+        private var tracking = false
+        /** The card opens over "+", so the finger starts on its last row: only one that has moved off is choosing. */
+        private var moved = false
+        private val open = Runnable {
+            if (menu.shown || dictation.busy) return@Runnable
+            tracking = true
+            plusButton.parent?.requestDisallowInterceptTouchEvent(true)
+            openMenu()
+        }
+
+        @SuppressLint("ClickableViewAccessibility") // A tap is still the button's click.
+        override fun onTouch(view: View, event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    x = event.rawX
+                    y = event.rawY
+                    tracking = false
+                    moved = false
+                    view.postDelayed(open, HOLD_MS)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!tracking && y - event.rawY > ViewConfiguration.get(context).scaledTouchSlop) {
+                        view.removeCallbacks(open)
+                        open.run()
+                    }
+                    if (hypot(event.rawX - x, event.rawY - y) > style.dp(SLIDE_FROM_DP)) moved = true
+                    if (tracking && moved) menu.slide(event.rawX, event.rawY)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.removeCallbacks(open)
+                    if (tracking) {
+                        tracking = false
+                        view.isPressed = false
+                        if (event.actionMasked == MotionEvent.ACTION_UP) menu.release()
+                        // Its click would close what the hold opened.
+                        return true
+                    }
+                }
+            }
+            return tracking
+        }
     }
 
     private fun closeMenu() {
@@ -1234,6 +1294,7 @@ class ComposerView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        if (menu.shown) menu.drop()
         // Its answer can no longer reach this composer.
         setPicking(false)
         mediaSheet?.remove()
@@ -1340,6 +1401,8 @@ class ComposerView @JvmOverloads constructor(
         const val CAMERA_DIRECTORY = "composer-camera"
         const val KEY_CAMERA = "comma.composer.camera"
         const val KEY_PHOTOS = "comma.composer.photos"
+        const val HOLD_MS = 220L
+        const val SLIDE_FROM_DP = 24
         const val KEY_MEDIA = "comma.composer.media"
         const val STATE_QUESTION_REMAINING = "question_remaining"
         const val KEY_PHOTO = "comma.composer.photo"

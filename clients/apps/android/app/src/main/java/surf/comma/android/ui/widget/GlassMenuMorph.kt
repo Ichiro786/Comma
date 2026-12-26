@@ -58,7 +58,10 @@ internal class GlassMenuMorph(
     private val closeWide = DesignSpring(this, WIDE, CLOSE_WIDE, THRESHOLD)
     private val closeTall = DesignSpring(this, TALL, CLOSE_TALL, THRESHOLD)
     private val spread = Runnable { openWide.animateTo(1f) }
-    private val draw = Runnable { closeTall.animateTo(0f) }
+    private val draw = Runnable {
+        // Closed before its first frame, it never left the control and no spring would say it is back.
+        if (tall <= THRESHOLD) finish() else closeTall.animateTo(0f)
+    }
     /** Coalesces WIDE and TALL spring ticks that land in the same frame into a single update(). */
     private val flush = ViewTreeObserver.OnPreDrawListener {
         if (dirty) {
@@ -81,12 +84,17 @@ internal class GlassMenuMorph(
         anchor.alpha = 0f
         attachFlush()
         update()
-        list.viewTreeObserver.registerFrameCommitCallback {
-            if (closed == null) {
+        var begun = false
+        val begin = Runnable {
+            if (!begun && closed == null) {
                 openTall.animateTo(1f)
                 list.postDelayed(spread, SPREAD_DELAY_MS)
             }
+            begun = true
         }
+        list.viewTreeObserver.registerFrameCommitCallback(begin)
+        // A window that is not drawing yet commits no frame, and the menu must not wait for ever.
+        list.postDelayed(begin, BEGIN_WITHIN_MS)
     }
 
     private fun attachFlush() {
@@ -202,6 +210,7 @@ internal class GlassMenuMorph(
         const val ROWS_FROM = 0.2f
         const val ROWS_GONE = 0.7f
         const val ROWS_GROWTH = 0.6f
+        const val BEGIN_WITHIN_MS = 120L
         const val SPREAD_DELAY_MS = 16L
         const val DRAW_DELAY_MS = 20L
 
