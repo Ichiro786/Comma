@@ -37,12 +37,16 @@ object CodeHighlighter {
 
     fun spans(language: String, code: String): List<CodeSpan> {
         if (code.isEmpty()) return emptyList()
+        if (language.lowercase() in DIFF_NAMES) return diffSpans(code)
         val spec = specFor(language)
         val out = ArrayList<CodeSpan>()
         var index = 0
         while (index < code.length) {
             val char = code[index]
             index += when {
+                spec.preprocessorLines && char == '#' && startsLine(code, index) -> preprocessor(code, index, out)
+                // A Rust lifetime (`'a`) has one quote and is not the start of a string.
+                char == '\'' && spec.charLiteralsOnly && !isCharLiteral(code, index) -> 1
                 spec.lineComments.any { code.startsWith(it, index) } -> lineComment(code, index, out)
                 spec.blockComment != null && code.startsWith(spec.blockComment.first, index) ->
                     blockComment(code, index, spec.blockComment, out)
@@ -61,6 +65,48 @@ object CodeHighlighter {
         while (end < code.length && code[end] != '\n') end++
         out.add(CodeSpan(start, end, CodeToken.COMMENT))
         return (end - start).coerceAtLeast(1)
+    }
+
+    /** A diff is read by line: what was added, what was removed and where. */
+    private fun diffSpans(code: String): List<CodeSpan> {
+        val out = ArrayList<CodeSpan>()
+        var start = 0
+        while (start < code.length) {
+            var end = code.indexOf('\n', start)
+            if (end < 0) end = code.length
+            val line = code.substring(start, end)
+            val token = when {
+                line.startsWith("@@") -> CodeToken.KEYWORD
+                line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ") ||
+                    line.startsWith("index ") -> CodeToken.COMMENT
+                line.startsWith("+") -> CodeToken.FUNCTION
+                line.startsWith("-") -> CodeToken.STRING
+                else -> null
+            }
+            if (token != null) out.add(CodeSpan(start, end, token))
+            start = end + 1
+        }
+        return out
+    }
+
+    private fun startsLine(code: String, index: Int): Boolean {
+        var before = index - 1
+        while (before >= 0 && (code[before] == ' ' || code[before] == '\t')) before--
+        return before < 0 || code[before] == '\n'
+    }
+
+    /** The directive (`#include`, `#define`), not the rest of its line. */
+    private fun preprocessor(code: String, start: Int, out: MutableList<CodeSpan>): Int {
+        var end = start + 1
+        while (end < code.length && code[end].isLetter()) end++
+        out.add(CodeSpan(start, end, CodeToken.PREPROCESSOR))
+        return end - start
+    }
+
+    private fun isCharLiteral(code: String, start: Int): Boolean {
+        val next = code.getOrNull(start + 1) ?: return false
+        if (next == '\\') return true
+        return code.getOrNull(start + 2) == '\''
     }
 
     private fun blockComment(
@@ -159,6 +205,10 @@ object CodeHighlighter {
         val capitalisedWordsAreTypes: Boolean = false,
         /** shell 的 `--serial`、`-r`：整条标成 attribute，读命令时一眼分得开参数和值。 */
         val dashedFlagsAreAttributes: Boolean = false,
+        /** A single quote opens a string only around one character (Rust, where `'a` is a lifetime). */
+        val charLiteralsOnly: Boolean = false,
+        /** `#` at the start of a line is a preprocessor directive (C, C++). */
+        val preprocessorLines: Boolean = false,
     )
 
     private fun specFor(language: String): LanguageSpec = when (language.lowercase()) {
@@ -167,9 +217,14 @@ object CodeHighlighter {
         "python", "py" -> PYTHON
         "javascript", "js", "typescript", "ts", "tsx", "jsx" -> JS
         "sql" -> SQL
+        "rust", "rs" -> RUST
+        "go", "golang" -> GO
+        "c", "h", "cpp", "c++", "cc", "cxx", "hpp", "objc", "objective-c" -> C
         "json", "jsonc", "yaml", "yml", "toml", "ini", "properties" -> DATA
         else -> GENERIC
     }
+
+    private val DIFF_NAMES = setOf("diff", "patch")
 
     private val DEFAULT_CONSTANTS =
         setOf("true", "false", "null", "nil", "None", "True", "False", "undefined")
@@ -221,6 +276,40 @@ object CodeHighlighter {
         ),
         backtickStrings = true,
         capitalisedWordsAreTypes = true,
+    )
+
+    private val RUST = LanguageSpec(
+        keywords = setOf(
+            "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "fn",
+            "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return",
+            "self", "Self", "static", "struct", "super", "trait", "type", "unsafe", "use", "where", "while",
+        ),
+        capitalisedWordsAreTypes = true,
+        charLiteralsOnly = true,
+    )
+
+    private val GO = LanguageSpec(
+        keywords = setOf(
+            "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for",
+            "func", "go", "goto", "if", "import", "interface", "map", "package", "range", "return", "select",
+            "struct", "switch", "type", "var",
+        ),
+        backtickStrings = true,
+        capitalisedWordsAreTypes = true,
+    )
+
+    private val C = LanguageSpec(
+        keywords = setOf(
+            "alignas", "auto", "bool", "break", "case", "catch", "char", "class", "const", "constexpr",
+            "continue", "default", "delete", "do", "double", "else", "enum", "explicit", "extern", "float",
+            "for", "friend", "goto", "if", "inline", "int", "long", "mutable", "namespace", "new", "noexcept",
+            "operator", "override", "private", "protected", "public", "register", "return", "short", "signed",
+            "sizeof", "static", "struct", "switch", "template", "this", "throw", "try", "typedef", "typename",
+            "union", "unsigned", "using", "virtual", "void", "volatile", "while",
+        ),
+        constants = DEFAULT_CONSTANTS + setOf("nullptr", "NULL"),
+        capitalisedWordsAreTypes = true,
+        preprocessorLines = true,
     )
 
     private val SQL = LanguageSpec(

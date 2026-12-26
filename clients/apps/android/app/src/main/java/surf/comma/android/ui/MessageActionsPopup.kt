@@ -1,8 +1,10 @@
 package surf.comma.android.ui
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Outline
 import android.graphics.RectF
@@ -30,13 +32,20 @@ object MessageActionsPopup {
     private const val CARD_PADDING_DP = 6
     private const val CARD_ELEVATION_DP = 12
     private const val EDGE_DP = 12
+    private const val QUOTE_CHARS = 280
 
     /**
      * [fullBlocks] keeps Select all copying the whole message when a reference card splits its rows.
+     * [onQuote] takes the message as a Markdown quote for the composer; null where there is none.
      */
-    fun show(anchor: View, item: PreparedChatMessage, fullBlocks: List<MessageContent> = item.contents) {
+    fun show(
+        anchor: View,
+        item: PreparedChatMessage,
+        fullBlocks: List<MessageContent> = item.contents,
+        onQuote: ((String) -> Unit)? = null,
+    ) {
         val context = anchor.context
-        val entries = entriesFor(item, fullBlocks)
+        val entries = entriesFor(item, fullBlocks) + passOnEntries(item, fullBlocks, onQuote != null)
         if (entries.isEmpty()) return
 
         val density = context.resources.displayMetrics.density
@@ -62,9 +71,16 @@ object MessageActionsPopup {
                     isClickable = true
                     setOnClickListener {
                         dismiss()
-                        if (entry.selects) anchor.post {
-                            if (anchor.isAttachedToWindow) (anchor as? ChatMessageCell)?.selectText(entry.blocks)
-                        } else copy(context, entry.label(context), entry.text)
+                        when (entry.kind) {
+                            Kind.COPY -> copy(context, entry.label(context), entry.text)
+                            Kind.SELECT -> anchor.post {
+                                if (anchor.isAttachedToWindow) (anchor as? ChatMessageCell)?.selectText(entry.blocks)
+                            }
+                            Kind.QUOTE -> onQuote?.invoke(quote(entry.text))
+                            Kind.SHARE -> share(context, entry.text)
+                            Kind.READ_ALOUD ->
+                                if (ReadAloud.reading == entry.text) ReadAloud.stop() else ReadAloud.start(context, entry.text)
+                        }
                     }
                 },
             )
@@ -121,14 +137,17 @@ object MessageActionsPopup {
         return Shown(layer::dismiss)
     }
 
-    /** [selects] starts selection in the current bubble instead of copying immediately. */
+    internal enum class Kind { COPY, SELECT, QUOTE, SHARE, READ_ALOUD }
+
+    /** [Kind.SELECT] starts selection in the current bubble instead of copying immediately. */
     internal data class Entry(
         val labelRes: Int,
         val text: String,
-        val selects: Boolean = false,
+        val kind: Kind = Kind.COPY,
         /** The whole logical message for Select all. */
         val blocks: List<MessageContent> = emptyList(),
     ) {
+        val selects: Boolean get() = kind == Kind.SELECT
         fun label(context: Context): String = context.getString(labelRes)
     }
 
@@ -142,7 +161,32 @@ object MessageActionsPopup {
         val blocks = fullBlocks.ifEmpty { item.contents }
         val select = SelectableText.build(blocks).toString().trim()
         return if (copies.isEmpty() || select.isEmpty()) copies
-            else copies + Entry(R.string.action_select_text, select, selects = true, blocks = blocks)
+            else copies + Entry(R.string.action_select_text, select, Kind.SELECT, blocks)
+    }
+
+    /** What takes the message's words elsewhere, after the copy actions. */
+    internal fun passOnEntries(item: PreparedChatMessage, fullBlocks: List<MessageContent>, canQuote: Boolean): List<Entry> {
+        val words = SelectableText.build(fullBlocks.ifEmpty { item.contents }).toString().trim()
+        if (words.isEmpty()) return emptyList()
+        return buildList {
+            if (canQuote) add(Entry(R.string.action_quote, words, Kind.QUOTE))
+            add(Entry(R.string.action_share, words, Kind.SHARE))
+            add(Entry(if (ReadAloud.reading == words) R.string.action_stop_reading else R.string.action_read_aloud,
+                words, Kind.READ_ALOUD))
+        }
+    }
+
+    /** The start of [text] as a Markdown quote, with the line the reply begins on. */
+    internal fun quote(text: String): String {
+        val shown = if (text.length <= QUOTE_CHARS) text else text.take(QUOTE_CHARS).trimEnd() + "…"
+        return shown.lines().filter { it.isNotBlank() }.joinToString("\n") { "> $it" } + "\n\n"
+    }
+
+    private fun share(context: Context, text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        context.startActivity(Intent.createChooser(send, null).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
     }
 
     /** Text from a message, such as a selection. Same clipboard label as the menu's entry. */

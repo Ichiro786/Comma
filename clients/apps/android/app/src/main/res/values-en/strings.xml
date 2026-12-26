@@ -14,6 +14,11 @@
     <string name="action_copy_code">Copy code</string>
     <string name="code_block_copy">Copy</string>
     <string name="action_select_text">Select text</string>
+    <string name="action_quote">Quote</string>
+    <string name="action_share">Share</string>
+    <string name="action_read_aloud">Read aloud</string>
+    <string name="action_stop_reading">Stop reading</string>
+    <string name="read_aloud_unavailable">This device cannot read aloud</string>
     <string name="copied">Copied</string>
     <string name="empty_title">Just ask</string>
     <string name="empty_subtitle">A clear conversation, in words and pictures.</string>

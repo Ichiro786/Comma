@@ -955,7 +955,7 @@ class LiveChatScreen(
         timeline.onLongPressMessage = { anchor, item ->
             // Select all copies the whole message, including text beyond a reference card.
             val blocks = rowEntries[item.message.id]?.let { key -> lastState?.let { entryBlocks(it, key, tasks.known.value, labels) } }
-            MessageActionsPopup.show(anchor, item, blocks ?: item.contents)
+            MessageActionsPopup.show(anchor, item, blocks ?: item.contents) { fillDraft(it) }
         }
         timeline.onCopyCode = { MessageActionsPopup.copyCode(activity, it) }
         timeline.onReplyPreviewClick = { entryKey, targetMessageId ->

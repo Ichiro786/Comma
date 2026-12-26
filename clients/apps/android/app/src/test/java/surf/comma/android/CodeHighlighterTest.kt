@@ -123,3 +123,30 @@ class CodeHighlighterTest {
     private fun tokensOf(code: String, spans: List<CodeSpan>, token: CodeToken) =
         spans.filter { it.token == token }.map { slice(code, it) }
 }
+
+class CodeHighlighterLanguagesTest {
+    private fun tokens(language: String, code: String) =
+        surf.comma.android.chat.render.CodeHighlighter.spans(language, code)
+            .map { code.substring(it.start, it.end) to it.token.name }
+
+    @org.junit.Test
+    fun aRustLifetimeIsNotAString() {
+        val found = tokens("rust", "fn f<'a>(x: &'a str) -> char { 'y' }")
+        org.junit.Assert.assertTrue(found.contains("fn" to "KEYWORD"))
+        org.junit.Assert.assertEquals(listOf("'y'" to "STRING"), found.filter { it.second == "STRING" })
+    }
+
+    @org.junit.Test
+    fun aCIncludeIsADirectiveAndGoHasItsKeywords() {
+        org.junit.Assert.assertEquals("#include" to "PREPROCESSOR", tokens("cpp", "#include <vector>").first())
+        org.junit.Assert.assertTrue(tokens("go", "func main() { defer done() }").contains("defer" to "KEYWORD"))
+    }
+
+    @org.junit.Test
+    fun aDiffColoursAddedAndRemovedLines() {
+        org.junit.Assert.assertEquals(
+            listOf("@@ -1 +1 @@" to "KEYWORD", "-old" to "STRING", "+new" to "FUNCTION"),
+            tokens("diff", "@@ -1 +1 @@\n-old\n+new\n same"),
+        )
+    }
+}
