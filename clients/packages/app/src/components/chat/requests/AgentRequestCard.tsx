@@ -5,6 +5,7 @@ import type {
   AgentPhoneRequest,
   AgentPluginRequest,
   AgentRequest,
+  AgentUnknownRequest,
   AgentTaskCreateRequest,
   SessionBrowserBinding,
 } from "@comma/core-client";
@@ -180,6 +181,8 @@ export function agentRequestTitle(
       return messages.agent_request_plugin_title({ name: request.plugin.name });
     case "task_create":
       return request.taskCreate.title || messages.agent_request_task_create_title();
+    case "unknown":
+      return messages.agent_request_unknown_title();
     case "browser_control": {
       const site = browserSiteLabel(request.browser.url);
       return site
@@ -570,6 +573,8 @@ export const AgentRequestCard = memo(function AgentRequestCard({
           groupId={groupId}
           request={request}
         />
+      ) : request.type === "unknown" ? (
+        <UnknownRequestCard request={request} />
       ) : request.type === "browser_control" ? (
         <BrowserControlRequestCard
           browserOpen={browserOpen}
@@ -587,6 +592,34 @@ export const AgentRequestCard = memo(function AgentRequestCard({
     </AgentCardMorphProvider>
   );
 });
+
+/** A request this build cannot draw: it says so, and offers no action it could get wrong. */
+function UnknownRequestCard({ request }: { request: AgentUnknownRequest }) {
+  const messages = useCommaMessages();
+  const titleId = useId();
+  const title = messages.agent_request_unknown_title();
+  if (request.status !== "pending")
+    return (
+      <AgentReceipt
+        about={title}
+        icon={<XIcon aria-hidden="true" />}
+        label={title}
+        muted
+        outcome={messages.agent_request_unknown_ended()}
+        testId="agent-request-receipt"
+      />
+    );
+  return (
+    <AgentCard state="pending" testId="agent-request-card" titleId={titleId}>
+      <AgentCardHead
+        mark={<GlobeIcon />}
+        reason={messages.agent_request_unknown_body({ type: request.requestType })}
+        title={title}
+        titleId={titleId}
+      />
+    </AgentCard>
+  );
+}
 
 function BrowserControlRequestCard({
   request,

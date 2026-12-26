@@ -23,6 +23,7 @@ export type ChatAttentionCardKind =
   | "plugin"
   | "task_create"
   | "browser"
+  | "unknown"
   | "labels";
 
 export type ChatAttentionCard = {
@@ -102,6 +103,12 @@ function classifyRequest(
         actionLabel: messages.chat_dock_action_review(),
         kind: "task_create",
         kindLabel: messages.chat_dock_card_task_create(),
+      };
+    case "unknown":
+      return {
+        actionLabel: messages.chat_dock_action_review(),
+        kind: "unknown",
+        kindLabel: messages.chat_dock_card_unknown(),
       };
     case "browser_control":
       return {

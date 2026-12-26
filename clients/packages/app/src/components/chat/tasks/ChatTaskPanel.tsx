@@ -94,6 +94,8 @@ function cardKindIcon(kind: ChatAttentionCardKind) {
       return <PuzzleIcon aria-hidden className="comma-chat-dock-card-icon-warn" />;
     case "task_create":
       return <ListChecksIcon aria-hidden className="comma-chat-dock-card-icon-brand" />;
+    case "unknown":
+      return <GlobeIcon aria-hidden className="comma-chat-dock-card-icon-warn" />;
     case "labels":
       return <TagLabelIcon aria-hidden className="comma-chat-dock-card-icon-brand" />;
   }

@@ -2576,7 +2576,8 @@ export type AgentRequest =
   | AgentPhoneRequest
   | AgentPluginRequest
   | AgentTaskCreateRequest
-  | AgentBrowserControlRequest;
+  | AgentBrowserControlRequest
+  | AgentUnknownRequest;
 
 interface AgentRequestBase {
   id: string;
@@ -2649,6 +2650,17 @@ export interface AgentBrowserControlRequest extends AgentRequestBase {
     url: string | null;
     title: string | null;
   };
+}
+
+/**
+ * A request this build cannot draw: a type added after it, or one whose payload it could not read. It is shown, never
+ * dropped, and carries no actions.
+ */
+export interface AgentUnknownRequest extends AgentRequestBase {
+  type: "unknown";
+  outcome: null;
+  /** The server's name for it. */
+  requestType: string;
 }
 
 /** What a New task card created when the person confirmed it. */
