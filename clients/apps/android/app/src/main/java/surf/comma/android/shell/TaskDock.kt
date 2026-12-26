@@ -224,6 +224,15 @@ class TaskDock(private val shell: Shell, private val onState: (open: Boolean, ra
                 store.openTask(taskId, summary?.groupId ?: screen.referencedTaskGroup(taskId) ?: store.task(taskId)?.groupId ?: taskGroup)
             }
             screen.shareTitle = { task()?.title.orEmpty() }
+            screen.onTakeOverBrowser = { openBrowser() }
+            screen.onCreateTask = { prompt, created ->
+                store.workspaceCalls(taskGroup)?.let { calls ->
+                    surf.comma.android.tasks.coding.NewTaskSheet(activity, calls, prompt) { id ->
+                        created(id)
+                        store.openTask(id)
+                    }.show()
+                }
+            }
             screen.bind()
             life.lifecycleScope.launch {
                 opened.view.state.collect {

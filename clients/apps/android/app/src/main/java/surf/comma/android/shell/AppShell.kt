@@ -172,6 +172,7 @@ class AppShell(
         // As on iOS, a Task's card in the router chat opens the Task in the dock, over the chat.
         router.onOpenTaskCard = { id, summary -> store.openTask(id, summary?.groupId ?: router.referencedTaskGroup(id)) }
         router.onOpenBrowser = ::openRouterBrowser
+        router.onCreateTask = ::createRequestedTask
         router.onOpenThreadTask = { id, group -> store.openTask(id, group) }
         // A thread page over the main chat reads that thread; the main chat's read position waits until it goes.
         router.onThreadsShown = { syncRouterRead() }
@@ -654,6 +655,15 @@ class AppShell(
         showTab(AppTab.SETTINGS)
         settings.host.popToRoot()
         settings.openFromList(surf.comma.android.settings.desktop.PluginsPage(settings))
+    }
+
+    /** The New task sheet on the Router's draft; the card hears the Task made and reports it. */
+    private fun createRequestedTask(prompt: String, created: (String) -> Unit) {
+        val calls = store.workspaceCalls() ?: return
+        surf.comma.android.tasks.coding.NewTaskSheet(activity, calls, prompt) { id ->
+            created(id)
+            store.openTask(id)
+        }.show()
     }
 
     /** The router chat's own remote browser: the browser of the participant working in the router conversation. */

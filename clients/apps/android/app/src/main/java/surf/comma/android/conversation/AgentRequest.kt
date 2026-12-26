@@ -61,7 +61,10 @@ data class AgentRequestInput(
  * the provider's page or declines. A location request (`location`) ends when the person shares this device's position
  * once or declines; its [provider] is [LOCATION_PROVIDER], since no account stands behind it. A plugin install
  * (`plugin_install`) ends when the [plugin] is installed in its Workspace, by its card or anywhere else, or the person
- * declines; its [provider] is the plugin's id.
+ * declines; its [provider] is the plugin's id. A phone's consent (`computer_use_start`) ends when the computer's owner
+ * allows or denies it, a new Task (`task_create`) when the person creates or declines it, and a browser takeover
+ * (`browser_control`) when control is handed back. A request of any other kind, or one the app cannot read, keeps its
+ * [unknownType]: its card says so and offers nothing.
  */
 data class AgentRequest(
     val id: String,
@@ -88,10 +91,18 @@ data class AgentRequest(
     val input: AgentRequestInput? = null,
     /** The plugin a Router asks to install. */
     val plugin: AgentPluginInstall? = null,
+    /** The phone an Agent asks to use. */
+    val phone: AgentPhoneUse? = null,
+    /** The Task a Router asks the person to create. */
+    val taskDraft: AgentTaskDraft? = null,
+    /** The browser an Agent asks the person to take over. */
+    val browser: AgentBrowserTakeover? = null,
+    /** The server's name for a request the app cannot draw. */
+    val unknownType: String? = null,
 ) {
     /** The core's own JSON of the request, read back by [parse]. */
     fun json(): JSONObject = JSONObject().put("id", id)
-        .put("type", when { plugin != null -> PLUGIN_TYPE; isLocation -> LOCATION_TYPE; else -> TYPE }).put("status", status.wire)
+        .put("type", type).put("status", status.wire)
         .apply {
             outcome?.let { put("outcome", it.wire) }
             expiresAt?.let { put("expiresAt", it) }
@@ -99,33 +110,69 @@ data class AgentRequest(
             sourceMessageId?.let { put("sourceMessageId", it) }
         }
         .apply {
-            if (plugin != null) put("plugin", plugin.json(reason))
-            else put(if (isLocation) "location" else "oauth", JSONObject().put("reason", reason).apply {
-                if (!isLocation) put("provider", provider)
-                authorizationUrl?.let { put("authorizationUrl", it) }
-                account?.let { put("account", it) }
-                alias?.let { put("alias", it) }
-                label?.let { put("label", it) }
-                input?.let { put("input", it.json()) }
-            })
+            when {
+                unknownType != null -> put("requestType", unknownType)
+                plugin != null -> put("plugin", plugin.json(reason))
+                phone != null -> put("phone", JSONObject().put("title", phone.title).put("target", phone.target))
+                taskDraft != null -> put("taskCreate", JSONObject().put("prompt", taskDraft.prompt)
+                    .apply { taskDraft.title?.let { put("title", it) } })
+                browser != null -> put("browser", JSONObject()
+                    .apply { browser.url?.let { put("url", it) }; browser.title?.let { put("title", it) } })
+                else -> put(if (isLocation) "location" else "oauth", JSONObject().put("reason", reason).apply {
+                    if (!isLocation) put("provider", provider)
+                    authorizationUrl?.let { put("authorizationUrl", it) }
+                    account?.let { put("account", it) }
+                    alias?.let { put("alias", it) }
+                    label?.let { put("label", it) }
+                    input?.let { put("input", it.json()) }
+                })
+            }
         }
+
+    private val type: String get() = when {
+        unknownType != null -> UNKNOWN_TYPE
+        plugin != null -> PLUGIN_TYPE
+        phone != null -> PHONE_TYPE
+        taskDraft != null -> TASK_TYPE
+        browser != null -> BROWSER_TYPE
+        isLocation -> LOCATION_TYPE
+        else -> TYPE
+    }
 
     /** This device's position is asked for, not an account. */
     val isLocation: Boolean get() = provider == LOCATION_PROVIDER
+
+    /** An account is connected or a secret filled: none of the other kinds. */
+    val isAccount: Boolean
+        get() = plugin == null && phone == null && taskDraft == null && browser == null && unknownType == null &&
+            !isLocation
 
     companion object {
         private const val TYPE = "oauth_authorization"
         private const val LOCATION_TYPE = "location"
         private const val PLUGIN_TYPE = "plugin_install"
+        private const val PHONE_TYPE = "computer_use_start"
+        private const val TASK_TYPE = "task_create"
+        private const val BROWSER_TYPE = "browser_control"
+        private const val UNKNOWN_TYPE = "unknown"
         const val LOCATION_PROVIDER = "location"
 
-        /** Null for a request the app draws no card for. */
+        /** Null only for what names no request: every request with an id and a type has a card. */
         fun parse(json: JSONObject?): AgentRequest? {
             json ?: return null
-            if (json.optString("type") == LOCATION_TYPE) return parseLocation(json)
-            if (json.optString("type") == PLUGIN_TYPE) return parsePlugin(json)
-            if (json.optString("type") != TYPE) return null
-            val oauth = json.optJSONObject("oauth") ?: return null
+            return when (json.optString("type")) {
+                TYPE -> parseAccount(json)
+                LOCATION_TYPE -> parseLocation(json)
+                PLUGIN_TYPE -> parsePlugin(json)
+                PHONE_TYPE -> parsePhone(json)
+                TASK_TYPE -> parseTask(json)
+                BROWSER_TYPE -> parseBrowser(json)
+                else -> null
+            } ?: parseUnknown(json)
+        }
+
+        /** What every kind has in common; null without an id or a status the app knows. */
+        private fun common(json: JSONObject, provider: String, reason: String): AgentRequest? {
             return AgentRequest(
                 id = json.string("id") ?: return null,
                 status = AgentRequestStatus.entries.firstOrNull { it.wire == json.optString("status") } ?: return null,
@@ -133,8 +180,16 @@ data class AgentRequest(
                 expiresAt = json.optLongOrNull("expiresAt"),
                 createdAt = json.optLongOrNull("createdAt"),
                 sourceMessageId = json.string("sourceMessageId"),
-                provider = oauth.string("provider") ?: return null,
-                reason = oauth.optString("reason"),
+                provider = provider,
+                reason = reason,
+                authorizationUrl = null,
+                account = null,
+            )
+        }
+
+        private fun parseAccount(json: JSONObject): AgentRequest? {
+            val oauth = json.optJSONObject("oauth") ?: return null
+            return common(json, oauth.string("provider") ?: return null, oauth.optString("reason"))?.copy(
                 // It opens in the browser: only an https page.
                 authorizationUrl = oauth.string("authorizationUrl")?.takeIf { it.startsWith("https://") },
                 account = oauth.string("account"),
@@ -146,36 +201,52 @@ data class AgentRequest(
 
         private fun parseLocation(json: JSONObject): AgentRequest? {
             val location = json.optJSONObject("location") ?: return null
-            return AgentRequest(
-                id = json.string("id") ?: return null,
-                status = AgentRequestStatus.entries.firstOrNull { it.wire == json.optString("status") } ?: return null,
-                outcome = AgentRequestOutcome.entries.firstOrNull { it.wire == json.optString("outcome") },
-                expiresAt = json.optLongOrNull("expiresAt"),
-                createdAt = json.optLongOrNull("createdAt"),
-                sourceMessageId = json.string("sourceMessageId"),
-                provider = LOCATION_PROVIDER,
-                reason = location.optString("reason"),
-                authorizationUrl = null,
-                account = null,
-            )
+            return common(json, LOCATION_PROVIDER, location.optString("reason"))
         }
 
         private fun parsePlugin(json: JSONObject): AgentRequest? {
             val plugin = json.optJSONObject("plugin") ?: return null
             val id = plugin.string("id") ?: return null
+            val install = AgentPluginInstall(id, plugin.string("name") ?: id, plugin.string("brand"),
+                plugin.string("workspace") ?: return null)
+            return common(json, id, plugin.optString("reason"))?.copy(plugin = install)
+        }
+
+        private fun parsePhone(json: JSONObject): AgentRequest? {
+            val phone = json.optJSONObject("phone") ?: return null
+            val use = AgentPhoneUse(phone.string("title").orEmpty(), phone.string("target").orEmpty())
+            return common(json, PHONE_TYPE, "")?.copy(phone = use)
+        }
+
+        private fun parseTask(json: JSONObject): AgentRequest? {
+            val task = json.optJSONObject("taskCreate") ?: return null
+            val draft = AgentTaskDraft(task.string("title"), task.optString("prompt"))
+            return common(json, TASK_TYPE, draft.prompt)?.copy(taskDraft = draft)
+        }
+
+        private fun parseBrowser(json: JSONObject): AgentRequest? {
+            val browser = json.optJSONObject("browser") ?: return null
+            val takeover = AgentBrowserTakeover(browser.string("url"), browser.string("title"))
+            // It waits until control is handed back, not for a deadline.
+            return common(json, BROWSER_TYPE, "")?.copy(browser = takeover, expiresAt = null)
+        }
+
+        /** A kind the app cannot draw, or one of its kinds it cannot read: it still shows, as waiting if unsure. */
+        private fun parseUnknown(json: JSONObject): AgentRequest? {
+            val name = json.string("requestType") ?: json.string("type") ?: return null
             return AgentRequest(
                 id = json.string("id") ?: return null,
-                status = AgentRequestStatus.entries.firstOrNull { it.wire == json.optString("status") } ?: return null,
-                outcome = AgentRequestOutcome.entries.firstOrNull { it.wire == json.optString("outcome") },
+                status = AgentRequestStatus.entries.firstOrNull { it.wire == json.optString("status") }
+                    ?: AgentRequestStatus.PENDING,
+                outcome = null,
                 expiresAt = json.optLongOrNull("expiresAt"),
                 createdAt = json.optLongOrNull("createdAt"),
                 sourceMessageId = json.string("sourceMessageId"),
-                provider = id,
-                reason = plugin.optString("reason"),
+                provider = UNKNOWN_TYPE,
+                reason = "",
                 authorizationUrl = null,
                 account = null,
-                plugin = AgentPluginInstall(id, plugin.string("name") ?: id, plugin.string("brand"),
-                    plugin.string("workspace") ?: return null),
+                unknownType = name,
             )
         }
 
@@ -186,6 +257,18 @@ data class AgentRequest(
         }
     }
 }
+
+/** The phone an Agent asks to use: a computer's own phone, or its iOS Simulator ([target] `simulator:…`). */
+data class AgentPhoneUse(val title: String, val target: String) {
+    val name: String get() = title.ifBlank { target }
+    val simulator: Boolean get() = target.startsWith("simulator:")
+}
+
+/** The Task a Router asks the person to create. */
+data class AgentTaskDraft(val title: String?, val prompt: String)
+
+/** The page an Agent's browser stopped on, when the server says. */
+data class AgentBrowserTakeover(val url: String?, val title: String?)
 
 /** A plugin a Router asks to install: adding it is the Plugins page's install, in the [workspace] it names. */
 data class AgentPluginInstall(
@@ -221,4 +304,10 @@ enum class AgentRequestOutcome(val wire: String) {
     CONNECTED("connected"), SHARED("shared"), DECLINED("declined"),
     /** A plugin install's: the plugin is in its Workspace. */
     INSTALLED("installed"),
+    /** A phone's consent. */
+    ALLOWED("allowed"), DENIED("denied"),
+    /** A browser takeover: control handed back, or the browser closed. */
+    RETURNED("returned"), CLOSED("closed"),
+    /** A new Task's: the person created it. */
+    CREATED("created"),
 }

@@ -505,6 +505,34 @@ class ChatView internal constructor(
     }
 
     /**
+     * Allows or denies the phone consent [requestId] of [conversationId]. False when the server refused it, or that
+     * conversation is no longer the one shown.
+     */
+    suspend fun decideRequest(conversationId: String, requestId: String, approved: Boolean): Boolean =
+        requestCall("agentRequests.decide", conversationId, requestId) { put("approved", approved) }
+
+    /** Tells the Agent that the Task [taskId] it asked for was created. */
+    suspend fun completeTaskCreate(conversationId: String, requestId: String, taskId: String): Boolean =
+        requestCall("agentRequests.completeTaskCreate", conversationId, requestId) {
+            put("kind", "task").put("conversationId", taskId)
+        }
+
+    private suspend fun requestCall(
+        method: String, conversationId: String, requestId: String, params: JSONObject.() -> Unit,
+    ): Boolean {
+        val current = current()?.takeIf { it.conversationId == conversationId } ?: return false
+        return try {
+            core?.call(method, JSONObject().put("group", current.scope.groupId)
+                .put("conversation", conversationId).put("request", requestId).apply(params))
+            core != null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: CoreError) {
+            false
+        }
+    }
+
+    /**
      * The Workspace of the conversation shown, as a Settings page sees it, for a plugin install started from a request's
      * card; it retires with the account or Workspace, and its owner closes it. Null when no conversation is shown.
      */

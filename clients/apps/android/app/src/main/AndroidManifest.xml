@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The system's unlock prompt before a sensitive approval. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- The microphone for voice calls, requested before each new call, and for dictating a message. -->
     <!-- An Agent's location request; asked when the person first shares from its card, then answered while the app is open. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

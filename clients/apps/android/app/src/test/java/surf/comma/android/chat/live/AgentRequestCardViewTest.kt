@@ -194,8 +194,10 @@ class AgentRequestCardViewTest {
         assertEquals("google-colab", markKey(read))
         assertTrue(ProviderMarks.hasArtwork(markKey(read)))
         assertEquals(read, decodeAgentRequest(read.json().toString()))
-        assertNull("a request naming no Workspace has nowhere to install", AgentRequest.parse(org.json.JSONObject(
-            """{"id":"cap-10","type":"plugin_install","status":"pending","plugin":{"id":"google-colab","name":"Google Colab","reason":""}}""")))
+        val homeless = AgentRequest.parse(org.json.JSONObject(
+            """{"id":"cap-10","type":"plugin_install","status":"pending","plugin":{"id":"google-colab","name":"Google Colab","reason":""}}"""))!!
+        assertNull("a request naming no Workspace has nowhere to install", homeless.plugin)
+        assertEquals("plugin_install", homeless.unknownType)
         val installed = AgentRequest.parse(org.json.JSONObject("""{"id":"cap-9","type":"plugin_install","status":"completed",
             "outcome":"installed","plugin":{"id":"google-colab","name":"Google Colab","reason":"","workspace":"wsp_test"}}"""))!!
         assertEquals(AgentRequestOutcome.INSTALLED, installed.outcome)

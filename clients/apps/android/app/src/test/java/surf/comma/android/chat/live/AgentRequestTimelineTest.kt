@@ -60,14 +60,16 @@ class AgentRequestTimelineTest {
         assertEquals(listOf("USER:Hello", "AGENT:Answer", "card:cap-3"), kinds(state, listOf(older, unsourced, waiting)))
     }
 
-    @Test fun `the core's request reads back the same, and a kind without a card is left out`() {
+    @Test fun `the core's request reads back the same, and a kind the app does not know keeps its place`() {
         val read = request("cap-1", "msg_1", AgentRequestStatus.COMPLETED, AgentRequestOutcome.CONNECTED)
             .copy(expiresAt = 2_000_000, account = "octocat")
         assertEquals(read, AgentRequest.parse(read.json()))
         val value = JSONObject().put("requests", JSONArray()
             .put(read.json())
             .put(JSONObject().put("id", "cap-x").put("type", "camera").put("status", "pending")))
-        assertEquals(listOf(read), AgentRequest.list(value))
+        val listed = AgentRequest.list(value)
+        assertEquals(read, listed.first())
+        assertEquals("camera", listed.last().unknownType)
         val location = read.copy(id = "cap-2", provider = AgentRequest.LOCATION_PROVIDER, outcome = AgentRequestOutcome.SHARED,
             authorizationUrl = null, account = null)
         assertEquals(location, AgentRequest.parse(location.json()))

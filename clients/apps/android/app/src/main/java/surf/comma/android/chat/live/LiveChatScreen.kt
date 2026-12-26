@@ -53,6 +53,7 @@ import surf.comma.android.chat.render.MessageLayoutPrecomputer
 import surf.comma.android.chat.render.PreparedChatMessage
 import surf.comma.android.chat.render.codeSyntaxTheme
 import surf.comma.android.conversation.AgentRequest
+import surf.comma.android.platform.DeviceConfirmation
 import surf.comma.android.conversation.ChatView
 import surf.comma.android.conversation.ConversationState
 import surf.comma.android.conversation.RouterThreads
@@ -228,6 +229,52 @@ class LiveChatScreen(
             }.show()
         }
 
+        override fun decide(request: AgentRequest, approved: Boolean, done: (AgentDecision) -> Unit) {
+            val phone = request.phone ?: return done(AgentDecision.FAILED)
+            // Held from the tap: the answer goes to the conversation that asked, or nowhere.
+            val conversation = repository.state.value.conversationId ?: return done(AgentDecision.FAILED)
+            fun send() {
+                owner.lifecycleScope.launch {
+                    val taken = repository.decideRequest(conversation, request.id, approved)
+                    done(if (taken) AgentDecision.SENT else AgentDecision.FAILED)
+                }
+            }
+            if (!approved) return send()
+            DeviceConfirmation.confirm(activity, activity.getString(R.string.chat_request_confirm_title, phone.name)) {
+                if (it) send() else done(AgentDecision.NOT_CONFIRMED)
+            }
+        }
+
+        /** The Task made for each request, so a report that did not arrive is sent again without a second Task. */
+        private val madeTasks = HashMap<String, String>()
+
+        override fun createTask(request: AgentRequest, done: (Boolean) -> Unit) {
+            val draft = request.taskDraft ?: return done(false)
+            val conversation = repository.state.value.conversationId ?: return done(false)
+            fun report(taskId: String) {
+                owner.lifecycleScope.launch {
+                    done(repository.completeTaskCreate(conversation, request.id, taskId))
+                }
+            }
+            madeTasks[request.id]?.let { return report(it) }
+            val make = onCreateTask ?: return done(false)
+            make(draft.prompt) { taskId ->
+                madeTasks[request.id] = taskId
+                report(taskId)
+            }
+        }
+
+        override fun openBrowser(): Boolean {
+            onTakeOverBrowser?.let {
+                it()
+                return true
+            }
+            val participant = lastState?.participant?.participantId?.takeIf(String::isNotEmpty) ?: return false
+            val open = onOpenBrowser ?: return false
+            open(participant)
+            return true
+        }
+
         override fun shareLocation(requestId: String, always: Boolean, done: (AgentLocationAnswer) -> Unit) {
             deviceLocation.read { position ->
                 when (position) {
@@ -349,6 +396,12 @@ class LiveChatScreen(
 
     /** Opens the remote browser of the conversation's participant; unset, the bar offers none. */
     var onOpenBrowser: ((participant: String) -> Unit)? = null
+
+    /** Opens the New task sheet on an Agent's draft; `created` hears the Task made. Unset, the card cannot. */
+    var onCreateTask: ((prompt: String, created: (taskId: String) -> Unit) -> Unit)? = null
+
+    /** Opens the browser a request card asks the person to take over, where the page has its own way. */
+    var onTakeOverBrowser: (() -> Unit)? = null
 
     private fun showBrowserButton(state: ConversationState) {
         val shown = onOpenBrowser != null && !state.participant?.participantId.isNullOrEmpty()

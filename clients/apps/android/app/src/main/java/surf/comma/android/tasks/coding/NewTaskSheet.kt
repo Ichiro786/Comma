@@ -47,6 +47,8 @@ import surf.comma.android.workspace.WorkspaceCalls
 internal class NewTaskSheet(
     activity: ComponentActivity,
     private val calls: WorkspaceCalls,
+    /** The instructions it opens with, such as a Router's draft. */
+    private val initialPrompt: String = "",
     private val opened: (String) -> Unit,
 ) : CommaSheet(activity, null, Detent.MEDIUM) {
     private val choicePrefs = activity.getSharedPreferences(NewTaskChoiceStore.STORAGE_KEY, android.content.Context.MODE_PRIVATE)
@@ -154,6 +156,7 @@ internal class NewTaskSheet(
         }
         header.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> clearCutouts() }
         form.onChange = ::render
+        if (initialPrompt.isNotEmpty()) editor.setText(initialPrompt)
         jobs += activity.lifecycleScope.launch {
             calls.subscribe(JSONObject().put("topic", "models").put("prefer", calls.workspaceId)) { it as? JSONObject }.collect { form.modelsChanged(it) }
         }
