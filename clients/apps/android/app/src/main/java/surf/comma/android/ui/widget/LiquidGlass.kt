@@ -2047,6 +2047,8 @@ internal class GlassBackdrop(
     private val sheet = GlassSheet(context, shadow)
 
     init {
+        // Words lie on it: a bright picture or message under it keeps its colour and gives up most of its light.
+        sheet.setTint(context.getColor(R.color.token_surface_veil))
         setShape(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius)
     }
 

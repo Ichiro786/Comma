@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.descendants
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -49,7 +50,7 @@ class FloatingSurfacesTest {
     private fun chat(glass: Boolean, block: (ComponentActivity, ChatMessageCell) -> Unit) {
         LiquidGlass.enabled = glass
         Robolectric.buildActivity(ChatBubblesDemoActivity::class.java, Intent().putExtra("night", true)).use { controller ->
-            controller.setup()
+            controller.setup().windowFocusChanged(true)
             settle()
             val activity = controller.get() as ComponentActivity
             val cell = (activity.window.decorView as ViewGroup).descendants.filterIsInstance<ChatMessageCell>()
@@ -68,6 +69,8 @@ class FloatingSurfacesTest {
             val field = panel.field
             assertTrue(field.isShown)
             shot(activity, "emoji-${kind(glass)}")
+            // A bright message shines through the glass right under this line.
+            assertReads(activity, text(activity, activity.getString(R.string.emoji_group_faces))!!)
             val card = generateSequence(field as View) { it.parent as? View }.first { it.accessibilityPaneTitle != null }
             val at = bounds(card)
             assertFalse("$at covers ${anchor.message}", RectF.intersects(at, anchor.message))
@@ -118,6 +121,7 @@ class FloatingSurfacesTest {
         assertNull(activity.window.decorView.findViewById<View>(R.id.settings_dialog_confirm))
         Notice.show(activity, "Copied")
         settle(40)
+        assertEquals(1f, text(activity, "Copied")!!.alpha, 0.01f)
         shot(activity, "notice-glass")
         settle(300)
         assertNull("it leaves by itself", activity.findViewById(R.id.notice))
@@ -148,6 +152,18 @@ class FloatingSurfacesTest {
         assertEquals(listOf("a", "c", "b"), EmojiRecents.ranked(used))
     }
 
+    /** [words] stand out from what the glass shows anywhere along their line. */
+    private fun assertReads(activity: ComponentActivity, words: TextView) {
+        val picture = picture(activity)
+        val box = bounds(words)
+        // Under the letters, inside the panel: nothing is written there.
+        val y = box.bottom.toInt() - 2
+        val lightest = (box.left.toInt() until box.right.toInt() step 4).map { picture.getPixel(it, y) }.maxOf(ColorUtils::calculateLuminance)
+        val ink = ColorUtils.calculateLuminance(words.currentTextColor)
+        val contrast = (ink + 0.05) / (lightest + 0.05)
+        assertTrue("contrast $contrast", contrast >= 4.5)
+    }
+
     private fun kind(glass: Boolean) = if (glass) "glass" else "solid"
     private fun text(activity: ComponentActivity, words: String) =
         (activity.window.decorView as ViewGroup).descendants.filterIsInstance<TextView>().firstOrNull { it.text.toString() == words }
@@ -155,13 +171,18 @@ class FloatingSurfacesTest {
         .let { RectF(it[0].toFloat(), it[1].toFloat(), it[0] + view.width.toFloat(), it[1] + view.height.toFloat()) }
     private fun settle(frames: Int = 70) = repeat(frames) { ShadowLooper.idleMainLooper(16, TimeUnit.MILLISECONDS); if (it % 8 == 0) Thread.sleep(4) }
 
-    private fun shot(activity: ComponentActivity, name: String) {
+    private fun picture(activity: ComponentActivity): Bitmap {
         val decor = activity.window.decorView
         val picture = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         var result = -1
         PixelCopy.request(activity.window, picture, { result = it }, Handler(Looper.getMainLooper()))
         ShadowLooper.idleMainLooper()
         assertEquals(PixelCopy.SUCCESS, result)
+        return picture
+    }
+
+    private fun shot(activity: ComponentActivity, name: String) {
+        val picture = picture(activity)
         File("build/surfaces").apply { mkdirs() }.resolve("$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

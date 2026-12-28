@@ -85,6 +85,7 @@
     <color name="token_surface_edge_side">#1FFFFFFF</color>
     <color name="token_surface_edge_bottom">#33FFFFFF</color>
     <color name="token_surface_glow">#1FFFFFFF</color>
+    <color name="token_surface_veil">#8C000000</color>
     <color name="token_surface_solid">#000000</color>
     <color name="token_surface_ink">#0FF6F6F6</color>
 
