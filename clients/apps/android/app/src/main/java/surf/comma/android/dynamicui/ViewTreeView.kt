@@ -558,7 +558,7 @@ internal class ViewTreeView(context: Context, node: JSONObject, start: ViewState
     }
 
     /** A slider in a page that scrolls and is swiped: a touch on it is its own until the finger turns up or down. */
-    @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
+    @SuppressLint("AppCompatCustomView", "ViewConstructor", "ClickableViewAccessibility")
     private class Slider(context: Context) : SeekBar(context) {
         private var downX = 0f
         private var downY = 0f

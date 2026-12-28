@@ -237,7 +237,7 @@ class DynamicUiLiveCardTest {
             // A receipt.
             """{"type":"surface","title":"Paid","badge":"Done","tone":"success","meta":"14:02","children":[{"type":"kv","items":[{"label":"To","value":"Blue Bottle"},{"label":"Amount","value":"$18.40"},{"label":"Reference","value":"BB-2291","mono":true}]},{"type":"link","label":"Receipt","detail":"bluebottle.example","href":"https://example.com"}]}""" to "{}",
             // A failure.
-            """{"type":"surface","title":"Couldn’t book the table","badge":"Failed","tone":"error","children":[{"type":"text","text":"The restaurant is full at **19:30**. There is room at 18:00 and 21:15.","muted":true},
+            """{"type":"surface","title":"Couldn’t book the table","badge":"Failed","tone":"error","children":[{"type":"text","text":"The restaurant is full at 19:30. There is room at 18:00 and 21:15.","muted":true},
                 {"type":"row","children":[{"type":"button","label":"Try 18:00","variant":"primary","action":{"request":"x"}},{"type":"button","label":"Try 21:15","action":{"request":"x"}},{"type":"button","label":"Drop it","variant":"ghost","action":{"request":"x"}}]}]}""" to "{}",
             // A drawing, a comparison and a part from the future.
             """{"type":"surface","title":"Sofa in the corner","children":[{"type":"svg","ariaLabel":"Room plan","viewBox":"0 0 200 90","shapes":[{"type":"rect","x":4,"y":4,"width":192,"height":82,"rx":6,"tone":"muted"},{"type":"rect","x":12,"y":12,"width":70,"height":26,"rx":5,"fill":true,"tone":"brand"},{"type":"path","d":"M120 70 Q150 30 184 62","dash":true},{"type":"text","x":47,"y":29,"text":"sofa","anchor":"middle"}]},

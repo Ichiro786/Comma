@@ -46,11 +46,11 @@ internal object AccentPalette {
     }
 
     /** The bubble's own tokens, for a bubble coloured apart from the accent. */
-    fun own(bubble: Bubble): Map<Int, Int> = mapOf(
-        R.color.token_bubble_user to bubble.fill,
-        R.color.token_bubble_user_text to bubble.text,
-        R.color.bubble_code_user to ColorUtils.blendARGB(bubble.fill, if (bubble.text == Color.WHITE) Color.BLACK else Color.WHITE, 0.22f),
-    )
+    fun own(bubble: Bubble): Map<Int, Int> = buildMap {
+        put(R.color.token_bubble_user, bubble.fill)
+        put(R.color.token_bubble_user_text, bubble.text)
+        put(R.color.bubble_code_user, ColorUtils.blendARGB(bubble.fill, if (bubble.text == Color.WHITE) Color.BLACK else Color.WHITE, 0.22f))
+    }
 
     /** [accent] as a control's fill: as it is where it reads, or the nearest lightness that does. */
     fun fill(@ColorInt accent: Int): Int = within(accent, FILL_LEAST, FILL)
