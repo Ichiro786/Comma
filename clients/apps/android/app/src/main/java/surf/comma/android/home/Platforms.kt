@@ -625,7 +625,7 @@ class PreTaskSheet(activity: ComponentActivity, private val store: WorkspaceStor
     init {
         val pager = RecyclerView(activity).apply {
             layoutManager = LinearLayoutManager(activity, LinearLayoutManager.HORIZONTAL, false)
-            overScrollMode = View.OVER_SCROLL_NEVER
+            overScrollMode = View.OVER_SCROLL_ALWAYS
         }
         pager.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun getItemCount() = pages.size

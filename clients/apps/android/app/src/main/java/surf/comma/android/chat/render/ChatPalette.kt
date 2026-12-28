@@ -37,7 +37,7 @@ data class ChatPalette(
             fun color(id: Int) = ContextCompat.getColor(context, id)
             return ChatPalette(
                 agentText = color(R.color.token_markdown_text_primary),
-                userText = 0xFFFFFFFF.toInt(),
+                userText = color(R.color.token_bubble_user_text),
                 secondaryText = color(R.color.token_markdown_text_secondary),
                 link = color(R.color.token_markdown_text_link),
                 inlineCodeText = color(R.color.token_markdown_text_inline_code),

@@ -12,7 +12,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
@@ -32,6 +31,7 @@ import surf.comma.android.ui.kit.dpf
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import surf.comma.android.ui.widget.Notice
 
 /**
  * The share card of a selection, with the two things to do with it: save it to the gallery, or hand it to the system
@@ -103,7 +103,7 @@ internal class ShareImageSheet(
             } finally {
                 save.isEnabled = true
             }
-            Toast.makeText(activity, if (saved) R.string.media_viewer_saved else R.string.share_image_save_failed, Toast.LENGTH_SHORT).show()
+            Notice.show(activity, if (saved) R.string.media_viewer_saved else R.string.share_image_save_failed)
         }
     }
 
@@ -125,7 +125,7 @@ internal class ShareImageSheet(
                 share.isEnabled = true
             }
             if (uri == null) {
-                Toast.makeText(activity, R.string.share_image_share_failed, Toast.LENGTH_SHORT).show()
+                Notice.show(activity, R.string.share_image_share_failed)
                 return@launch
             }
             // The clip carries the read grant to the share sheet's preview as well as to the app chosen.
@@ -135,7 +135,7 @@ internal class ShareImageSheet(
             try {
                 activity.startActivity(Intent.createChooser(send, null))
             } catch (_: ActivityNotFoundException) {
-                Toast.makeText(activity, R.string.media_file_no_app, Toast.LENGTH_SHORT).show()
+                Notice.show(activity, R.string.media_file_no_app)
             }
         }
     }
@@ -150,7 +150,7 @@ internal class ShareImageSheet(
          */
         fun open(context: Context, share: SelectionShare, title: String): Boolean {
             if (ShareCardText.exceedsLimit(share.selectedText)) {
-                Toast.makeText(context, context.getString(R.string.share_image_too_long, ShareCardText.MAX_CHARS), Toast.LENGTH_SHORT).show()
+                Notice.show(context, context.getString(R.string.share_image_too_long, ShareCardText.MAX_CHARS))
                 return false
             }
             val activity = context.hostActivity() as? ComponentActivity ?: return false

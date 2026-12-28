@@ -12,6 +12,7 @@ import android.view.ViewTreeObserver
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
+import surf.comma.android.ui.theme.SurfaceSpec
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -26,8 +27,7 @@ internal fun glassMorphRect(start: RectF, end: RectF, wide: Float, tall: Float, 
 }
 
 /**
- * A glass control turning into its menu, on the path measured frame by frame from iOS, without its bounce: a macOS menu has none
- * and members found one too lively. Opening, a drop grows out of the control nearly as wide as it was and spreads into the card,
+ * A glass control turning into its menu, on a path measured frame by frame and on the shared surface's springs. Opening, a drop grows out of the control nearly as wide as it was and spreads into the card,
  * staying round until the end, while the rows sharpen from larger than the shape that clips them. Closing, the drop narrows a
  * little past the control's own width and is drawn back up into the control, which the glass melts it into. The card [list] keeps
  * its final layout: this moves the clip on [rows] and the glass, in the card's own coordinates. The glass draws the shadow from
@@ -219,8 +219,9 @@ internal class GlassMenuMorph(
 
         /** How much of the height is left when the control takes over from the glass. */
         const val HANDOVER = 0.12f
-        val OPEN_TALL = DesignMotion.SpringToken(1600f, 0.92f)
-        val OPEN_WIDE = DesignMotion.SpringToken(1200f, 0.95f)
+        // Height ahead of width, both a little past their end: the drop stretches, then settles (docs/DESIGN.md §9.1).
+        val OPEN_TALL = SurfaceSpec.openAlong
+        val OPEN_WIDE = SurfaceSpec.openAcross
         val CLOSE_WIDE = DesignMotion.SpringToken(1500f, 1f)
         val CLOSE_TALL = DesignMotion.SpringToken(1100f, 1f)
         val WIDE = object : FloatPropertyCompat<GlassMenuMorph>("glassMenuWide") {

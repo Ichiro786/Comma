@@ -2,6 +2,7 @@ package surf.comma.android.chat.live
 
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,6 +39,8 @@ internal class ChatTaskSheet(
     private var pane: TaskDetailPane? = null
     private var following: Job? = null
     private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) = layout.backProgressed(backEvent.progress, backEvent.swipeEdge)
+        override fun handleOnBackCancelled() = layout.backCancelled()
         override fun handleOnBackPressed() = close()
     }
 

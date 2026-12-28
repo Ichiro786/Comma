@@ -5,7 +5,6 @@ import android.content.ContextWrapper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -23,6 +22,7 @@ import surf.comma.android.settings.roundRect
 import surf.comma.android.settings.text
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignTypography
+import surf.comma.android.ui.widget.Notice
 
 internal class DeviceSetupOfferCardRenderer(override val viewType: Int) : ChatCardRenderer {
     override val kind = DeviceSetupOffer.TYPE
@@ -126,7 +126,7 @@ internal class DeviceSetupOfferCard(context: Context) : FrameLayout(context) {
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Toast.makeText(context, R.string.devices_offer_update_failed, Toast.LENGTH_LONG).show()
+                Notice.show(context, R.string.devices_offer_update_failed)
             } finally {
                 if (offer?.offerId == selected.offerId) { busy = false; render() }
             }

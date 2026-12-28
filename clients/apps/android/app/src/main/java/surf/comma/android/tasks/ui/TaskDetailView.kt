@@ -17,7 +17,9 @@ import surf.comma.android.R
 import surf.comma.android.settings.PressFeedback
 import surf.comma.android.settings.clipToRoundedBackground
 import surf.comma.android.ui.theme.DesignMotion
-import surf.comma.android.ui.theme.edgedInDark
+import surf.comma.android.ui.kit.dpf
+import surf.comma.android.ui.theme.SurfaceSpec
+import surf.comma.android.ui.widget.solidSurface
 
 /**
  * Task detail: a fixed bar with the back button and the task's title, over [messageArea], which
@@ -110,12 +112,7 @@ class TaskDetailView(
     init {
         orientation = VERTICAL
         if (sheet) {
-            background = GradientDrawable().apply {
-                setColor(theme.bgPrimary)
-                val radius = theme.dp(SHEET_RADIUS_DP)
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-            }.edgedInDark(context)
-            clipToOutline = true
+            solidSurface(context.dpf(SurfaceSpec.SHEET_RADIUS_DP), bottomCorners = false)
             val handle = View(context).apply {
                 background = GradientDrawable().apply {
                     setColor(theme.borderPrimary)

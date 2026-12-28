@@ -6,20 +6,15 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Outline
-import android.graphics.Point
 import android.graphics.PointF
 import android.graphics.RectF
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
-import android.view.ViewOutlineProvider
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.content.getSystemService
 import surf.comma.android.R
+import surf.comma.android.ui.widget.Notice
 import surf.comma.android.chat.render.MessageContent
 import surf.comma.android.chat.render.SelectableText
 import surf.comma.android.chat.render.CopyTarget
@@ -27,12 +22,13 @@ import surf.comma.android.chat.render.MessageCopy
 import surf.comma.android.chat.render.PreparedChatMessage
 import surf.comma.android.chat.render.ChatMessageCell
 import surf.comma.android.ui.theme.UiSansTypeface
-import surf.comma.android.ui.widget.GlassMenuLayer
+import surf.comma.android.ui.kit.pressedFill
+import surf.comma.android.ui.theme.SurfaceTick
+import surf.comma.android.ui.widget.MenuSurface
 
 /** Copy actions and text selection on the existing message bubble. */
 object MessageActionsPopup {
     private const val CARD_PADDING_DP = 6
-    private const val CARD_ELEVATION_DP = 12
     private const val EDGE_DP = 12
     private const val FINGER_GAP_DP = 14
 
@@ -59,7 +55,7 @@ object MessageActionsPopup {
         }
         var dismiss: () -> Unit = {}
         reactions?.let { choice ->
-            card.addView(ReactionRow(context, choice) { dismiss() })
+            card.addView(ReactionRow(context, choice, anchor) { dismiss() })
         }
         entries.forEach { entry ->
             card.addView(
@@ -76,6 +72,7 @@ object MessageActionsPopup {
                         (14 * density).toInt(),
                     )
                     isClickable = true
+                    pressedFill(R.color.token_surface_ink)
                     setOnClickListener {
                         dismiss()
                         when (entry.kind) {
@@ -92,42 +89,43 @@ object MessageActionsPopup {
                 },
             )
         }
-        val radius = context.resources.getDimension(R.dimen.radius_5xl)
         val place = placeFor(anchor, card)
-        val layer = glassLayer(anchor, card, place, radius)
-        if (layer != null) {
-            dismiss = layer.dismiss
-            return
-        }
-        val popup = PopupWindow(
-            card,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            true,
-        ).apply {
-            // The same floating card as the composer's attach menu: on the white page it needs
-            // its hairline and shadow to read as a card. The window draws both, so the shadow
-            // is not clipped to the content.
-            setBackgroundDrawable(GradientDrawable().apply {
-                setColor(context.getColor(R.color.token_bg_primary))
-                cornerRadius = radius
-                setStroke(1, context.getColor(R.color.token_border_primary)) // DESIGN §4: one physical pixel
-            })
-            elevation = CARD_ELEVATION_DP * density
-        }
-        dismiss = popup::dismiss
-        popup.showAtLocation(anchor, Gravity.NO_GRAVITY, place.x, place.y)
+        val surface = MenuSurface(anchor, card, place)
+        dismiss = surface::dismiss
+        val press = pressedAt(anchor)
+        surface.open(press.x, press.y)
+        SurfaceTick.HOLD.on(anchor)
+    }
+
+    private fun pressedAt(anchor: View): PointF {
+        val location = IntArray(2).also(anchor::getLocationInWindow)
+        val press = (anchor as? ChatMessageCell)?.pressPoint ?: PointF(anchor.width / 2f, anchor.height / 2f)
+        return PointF(location[0] + press.x, location[1] + press.y)
+    }
+
+    /** What the emoji panel opens for: [cell]'s bubble in the window, and the control it grows [from]. */
+    internal fun emojiAnchor(cell: View, from: View, words: CharSequence): EmojiAnchor {
+        val at = IntArray(2).also(cell::getLocationInWindow)
+        val bubble = RectF()
+        if ((cell as? ChatMessageCell)?.flightBounds(bubble) != true) bubble.set(0f, 0f, cell.width.toFloat(), cell.height.toFloat())
+        bubble.offset(at[0].toFloat(), at[1].toFloat())
+        // The control may be in a menu's window of its own, so it is found on the screen.
+        val screen = IntArray(2).also(cell::getLocationOnScreen)
+        val control = IntArray(2).also(from::getLocationOnScreen)
+        control[0] += at[0] - screen[0]
+        control[1] += at[1] - screen[1]
+        return EmojiAnchor(RectF(control[0].toFloat(), control[1].toFloat(), (control[0] + from.width).toFloat(),
+            (control[1] + from.height).toFloat()), bubble, words)
     }
 
     /** Where [card] goes in the window: under the finger that held the message, or over it when there is no room. */
-    private fun placeFor(anchor: View, card: View): Point {
+    private fun placeFor(anchor: View, card: View): RectF {
         val density = card.resources.displayMetrics.density
         val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         card.measure(spec, spec)
-        val location = IntArray(2).also(anchor::getLocationInWindow)
-        val press = (anchor as? ChatMessageCell)?.pressPoint ?: PointF(anchor.width / 2f, anchor.height / 2f)
-        val fingerX = location[0] + press.x.toInt()
-        val fingerY = location[1] + press.y.toInt()
+        val finger = pressedAt(anchor)
+        val fingerX = finger.x.toInt()
+        val fingerY = finger.y.toInt()
         val root = anchor.rootView
         val edge = (EDGE_DP * density).toInt()
         val gap = (FINGER_GAP_DP * density).toInt()
@@ -137,28 +135,9 @@ object MessageActionsPopup {
         val bottom = root.height - edge - (bars?.bottom ?: 0)
         val below = fingerY + gap
         val y = if (below + card.measuredHeight <= bottom) below else fingerY - gap - card.measuredHeight
-        return Point(
-            (fingerX - card.measuredWidth / 3).coerceIn(edge, maxOf(edge, root.width - card.measuredWidth - edge)),
-            y.coerceIn(top, maxOf(top, bottom - card.measuredHeight)),
-        )
-    }
-
-    private class Shown(val dismiss: () -> Unit)
-
-    /** Shows [card] on the glass at [place]; null when it cannot be there. */
-    private fun glassLayer(anchor: View, card: LinearLayout, place: Point, radius: Float): Shown? {
-        val (x, y) = place.x to place.y
-        val bounds = RectF(x.toFloat(), y.toFloat(), (x + card.measuredWidth).toFloat(), (y + card.measuredHeight).toFloat())
-        val layer = GlassMenuLayer.over(anchor, bounds) ?: return null
-        card.background = layer.backdrop(bounds, radius)
-        card.elevation = CARD_ELEVATION_DP * card.resources.displayMetrics.density
-        card.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, radius)
-        }
-        card.clipToOutline = true
-        card.isClickable = true
-        layer.show(card, x, y)
-        return Shown(layer::dismiss)
+        val left = (fingerX - card.measuredWidth / 3).coerceIn(edge, maxOf(edge, root.width - card.measuredWidth - edge)).toFloat()
+        val upper = y.coerceIn(top, maxOf(top, bottom - card.measuredHeight)).toFloat()
+        return RectF(left, upper, left + card.measuredWidth, upper + card.measuredHeight)
     }
 
     internal enum class Kind { COPY, SELECT, REPLY, SHARE, READ_ALOUD }
@@ -223,7 +202,7 @@ object MessageActionsPopup {
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
         // Android 13+ 系统自己会弹复制提示，再来一个 Toast 是重复的。
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-            Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT).show()
+            Notice.show(context, R.string.copied)
         }
     }
 }

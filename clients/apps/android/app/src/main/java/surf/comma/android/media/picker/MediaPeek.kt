@@ -7,9 +7,11 @@ import android.graphics.drawable.BitmapDrawable
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.View
 import android.widget.FrameLayout
 import surf.comma.android.media.viewer.ZoomImageView
 import surf.comma.android.media.viewer.ZoomState
+import surf.comma.android.ui.widget.SurfaceMotion
 
 /** One picture of the grid held up to look at: two fingers or a double tap bring it closer, a tap puts it back. */
 @SuppressLint("ViewConstructor")
@@ -43,11 +45,35 @@ internal class MediaPeek(context: Context, private val close: () -> Unit) : Fram
         setOnClickListener { close() }
     }
 
+    private val motion = SurfaceMotion(picture, OPEN_FROM) { background?.alpha = (it * 255).toInt() }
+
+    /** Brings the picture up out of its [cell] of the grid. */
+    fun open(cell: View) {
+        motion.cancel()
+        visibility = VISIBLE
+        val at = IntArray(2).also(cell::getLocationInWindow)
+        motion.open(at[0] + cell.width / 2f, at[1] + cell.height / 2f)
+    }
+
+    /** Back towards its cell, from wherever it is. */
+    fun leave() {
+        if (visibility != VISIBLE) return
+        motion.close {
+            visibility = GONE
+            clear()
+        }
+    }
+
+    // On its way out it takes no more touches, and neither does what is under it.
+    override fun dispatchTouchEvent(event: MotionEvent) = motion.isLeaving || super.dispatchTouchEvent(event)
+
     fun show(bitmap: Bitmap?) {
         if (bitmap != null) picture.setDrawable(BitmapDrawable(resources, bitmap))
     }
 
     fun clear() = picture.reset()
+
+    private companion object { const val OPEN_FROM = 0.3f }
 
     @SuppressLint("ClickableViewAccessibility") // A single tap is performClick, above.
     override fun onTouchEvent(event: MotionEvent): Boolean {

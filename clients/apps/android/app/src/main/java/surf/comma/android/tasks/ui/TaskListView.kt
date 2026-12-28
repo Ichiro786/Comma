@@ -79,7 +79,6 @@ class TaskListView(context: Context) : LinearLayout(context) {
     private val chipScroller = ScrollContainer(context).apply {
         orientation = ScrollContainer.HORIZONTAL
         isHorizontalScrollBarEnabled = false
-        overScrollMode = OVER_SCROLL_NEVER
         addView(chipRow)
         setPadding(0, theme.dpInt(4f), 0, theme.dpInt(8f))
         clipToPadding = false

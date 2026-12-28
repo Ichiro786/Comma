@@ -46,7 +46,7 @@ internal class RoutinesSettingsPage(ctx: SettingsContext) : WorkspacePage(ctx, R
     init {
         time.onClick {
             val model = model ?: return@onClick
-            TimePickerDialog(activity, { _, hour, minute -> launch { model.setSchedule(hour = hour, minute = minute) } },
+            TimePickerDialog(activity, R.style.Theme_Comma_Picker, { _, hour, minute -> launch { model.setSchedule(hour = hour, minute = minute) } },
                 model.hour, model.minute, DateFormat.is24HourFormat(activity)).show()
         }
         layout.section(briefing, top = 0)

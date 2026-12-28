@@ -64,6 +64,7 @@ import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.theme.UiSansTypeface
 import kotlin.coroutines.resume
+import surf.comma.android.ui.widget.Notice
 
 /**
  * What the Router Chat's question and request cards do, shared with its thread pages: a card the Agent sent into a
@@ -463,7 +464,7 @@ internal class RouterThreadScreen(
         applyingDraft = false
         owner.lifecycleScope.launch {
             if (threads.send(scope, rootMessageId, text) == null) {
-                android.widget.Toast.makeText(activity, R.string.thread_send_failed, android.widget.Toast.LENGTH_SHORT).show()
+                Notice.show(activity, R.string.thread_send_failed)
                 if (field.text.isNullOrEmpty()) field.setText(text)
             } else {
                 timeline.followLatest()

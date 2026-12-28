@@ -11,6 +11,11 @@ class Emoji(val text: String, val chinese: String, val english: String, private 
 
 /** The emoji this phone can draw, in the Unicode order, by group. Read once per process, off the main thread. */
 class EmojiCatalog(val groups: List<List<Emoji>>) {
+    private val byText by lazy { groups.flatten().associateBy { it.text } }
+
+    /** The emoji written [text], for one kept from an earlier use; null when this phone has it no longer. */
+    fun of(text: String): Emoji? = byText[text]
+
     /** Every emoji all the words of [query] describe. */
     fun search(query: String): List<Emoji> {
         val words = query.trim().lowercase().split(WHITESPACE).filter(String::isNotEmpty)

@@ -1,18 +1,17 @@
 package surf.comma.android.chat.live
 
-import android.app.Dialog
-import android.content.Context
-import android.graphics.drawable.GradientDrawable
-import android.util.TypedValue
+import android.app.Activity
 import android.view.Gravity
-import android.view.ViewGroup
-import android.view.Window
 import android.widget.LinearLayout
-import android.widget.TextView
 import surf.comma.android.R
+import surf.comma.android.settings.SettingsDialog
+import surf.comma.android.settings.dp
+import surf.comma.android.settings.text
+import surf.comma.android.ui.kit.dpf
+import surf.comma.android.ui.kit.pressedFill
 import surf.comma.android.ui.theme.DesignFonts
-import surf.comma.android.ui.theme.DesignTypography
-import surf.comma.android.ui.theme.edgedInDark
+import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.SurfaceSpec
 
 enum class FailedSendChoice { RETRY, DELETE }
 
@@ -37,47 +36,26 @@ class FailedSendActions(
     }
 }
 
-/** A small bottom sheet with the two choices for an unsent message. */
-class FailedSendSheet(context: Context, private val onChoice: (FailedSendChoice) -> Unit) : Dialog(context) {
+/** The two choices for an unsent message, on a card at the foot of the screen. */
+internal class FailedSendSheet(activity: Activity, private val onChoice: (FailedSendChoice) -> Unit) : SettingsDialog(activity, atFoot = true) {
     init {
-        requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val density = context.resources.displayMetrics.density
-        fun dp(value: Int) = (value * density).toInt()
-        val content = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(16))
-            background = GradientDrawable().apply {
-                setColor(context.getColor(R.color.token_bg_primary))
-                val radius = dp(20).toFloat()
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-            }.edgedInDark(context)
-        }
-        fun row(id: Int, label: Int, color: Int, choice: FailedSendChoice) = TextView(context).apply {
+        card.setPadding(activity.dp(8), 0, activity.dp(8), activity.dp(8))
+        grabber()
+        fun row(id: Int, label: Int, color: Int, choice: FailedSendChoice) = activity.text(Level.REGULAR, color, DesignFonts.medium).apply {
             this.id = id
             setText(label)
-            setTextColor(context.getColor(color))
-            DesignTypography.applyTo(this, DesignTypography.Level.REGULAR, DesignFonts.medium)
             gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(52)
-            setPadding(dp(16), 0, dp(16), 0)
-            val ripple = TypedValue()
-            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
-            setBackgroundResource(ripple.resourceId)
+            minHeight = activity.dp(52)
+            setPadding(activity.dp(16), 0, activity.dp(16), 0)
+            isClickable = true
+            isFocusable = true
+            pressedFill(R.color.token_surface_ink, activity.dpf(SurfaceSpec.DIALOG_RADIUS_DP - 8f))
             setOnClickListener {
                 dismiss()
                 onChoice(choice)
             }
         }
-        content.addView(row(R.id.failed_send_retry, R.string.chat_retry, R.color.token_text_primary, FailedSendChoice.RETRY),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        content.addView(row(R.id.failed_send_delete, R.string.chat_delete, R.color.token_text_error_primary, FailedSendChoice.DELETE),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        setContentView(content)
-        setCanceledOnTouchOutside(true)
-        window?.apply {
-            setBackgroundDrawableResource(android.R.color.transparent)
-            setGravity(Gravity.BOTTOM)
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
+        card.addView(row(R.id.failed_send_retry, R.string.chat_retry, R.color.token_text_primary, FailedSendChoice.RETRY), LinearLayout.LayoutParams(-1, -2))
+        card.addView(row(R.id.failed_send_delete, R.string.chat_delete, R.color.token_text_error_primary, FailedSendChoice.DELETE), LinearLayout.LayoutParams(-1, -2))
     }
 }

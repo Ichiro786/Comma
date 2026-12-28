@@ -37,6 +37,7 @@ import surf.comma.android.ui.theme.UiSansTypeface
 import surf.comma.android.tasks.ui.TaskRefCardLayout
 import surf.comma.android.tasks.ui.TaskTheme
 import surf.comma.android.auth.AuthState
+import surf.comma.android.ui.widget.Notice
 import surf.comma.android.voice.CallController
 import surf.comma.android.voice.CallControllerState
 import surf.comma.android.voice.ui.CallLog
@@ -62,7 +63,7 @@ import surf.comma.android.scroll.widget.RecyclerView
 import surf.comma.android.ui.connection.ConnectionRetryTarget
 import surf.comma.android.ui.connection.connectionAvailability
 import surf.comma.android.ui.connection.mountConnectionError
-import surf.comma.android.ui.EmojiSheet
+import surf.comma.android.ui.EmojiPanel
 import surf.comma.android.ui.MessageActionsPopup
 import surf.comma.android.ui.ReactionChoice
 import surf.comma.android.chat.render.ReplySwipe
@@ -165,7 +166,7 @@ class LiveChatScreen(
     private var uploadBinding: kotlinx.coroutines.Job? = null
     /** The images added to question cards' other answers, apart from the composer's draft. */
     private val questionImages = QuestionImages(media.http, preprocessor, owner.lifecycleScope, repository) {
-        Toast.makeText(activity, R.string.chat_question_upload_failed, Toast.LENGTH_SHORT).show()
+        Notice.show(activity, R.string.chat_question_upload_failed)
     }
     /** What the Agent's question cards do here: answer through the core, add images through the composer's picker. */
     private val questions = object : QuestionCardHost {
@@ -346,7 +347,7 @@ class LiveChatScreen(
     private val sendFlow = ChatSendFlow(owner.lifecycleScope, composer, timeline, flight,
         draftRequestId = { draft.requestId },
         sendDraft = { text, attachments -> sendDraft(text, attachments) },
-        onRefused = { Toast.makeText(activity, R.string.chat_send_not_ready, Toast.LENGTH_SHORT).show() },
+        onRefused = { Notice.show(activity, R.string.chat_send_not_ready) },
     )
     private val workspace = surf.comma.android.workspace.WorkspaceGraph.get(activity)
     private val triggerMenu = TriggerMenu(activity, composer.field, isRouter = !embedded,
@@ -823,7 +824,7 @@ class LiveChatScreen(
         owner.lifecycleScope.launch {
             val sent = repository.send(suggestion.prompt, consumeDraft = false)
             if (sent != null) timeline.followLatest()
-            else Toast.makeText(activity, R.string.chat_send_not_ready, Toast.LENGTH_SHORT).show()
+            else Notice.show(activity, R.string.chat_send_not_ready)
         }
     }
 
@@ -835,7 +836,7 @@ class LiveChatScreen(
         owner.lifecycleScope.launch {
             val sent = repository.send(text, consumeDraft = false)
             if (sent != null) timeline.followLatest()
-            else Toast.makeText(activity, R.string.chat_send_not_ready, Toast.LENGTH_SHORT).show()
+            else Notice.show(activity, R.string.chat_send_not_ready)
         }
     }
 
@@ -1012,7 +1013,9 @@ class LiveChatScreen(
         val conversation = state.conversationId ?: return null
         fun react(emoji: String?) = reactions.set(account, conversation, messageId, emoji,
             agent = item.message.role != ChatRole.USER, excerpt = collapseReplyQuote(item.message.text))
-        return ReactionChoice(reactions.of(account, conversation)[messageId]?.emoji, ::react) { EmojiSheet(activity, ::react).show() }
+        return ReactionChoice(reactions.of(account, conversation)[messageId]?.emoji, ::react) { message, from ->
+            EmojiPanel(activity, MessageActionsPopup.emojiAnchor(message, from, collapseReplyQuote(item.message.text)), ::react).show()
+        }
     }
 
     /** A tapped reaction says whose it is, and is taken back or changed there. */
@@ -1021,7 +1024,7 @@ class LiveChatScreen(
         val emoji = choice.current ?: return
         surf.comma.android.ui.ActionMenu(activity)
             .header(activity.getString(R.string.reaction_yours, emoji))
-            .item(activity.getString(R.string.reaction_change)) { choice.onMore() }
+            .item(activity.getString(R.string.reaction_change)) { choice.onMore(anchor, anchor) }
             .item(activity.getString(R.string.reaction_remove), destructive = true) { choice.onReact(null) }
             .show(anchor)
     }

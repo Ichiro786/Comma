@@ -621,4 +621,27 @@
     <string name="ds_models_favourite_remove">Remove %1$s from favourites</string>
     <string name="ds_models_manage">Manage model accounts</string>
     <string name="ds_models_none_found">No matching models</string>
+    <string name="ds_google">Google and Antigravity</string>
+    <string name="ds_google_detail">Gemini accounts, and Antigravity on your computers</string>
+    <string name="ds_google_gemini">Gemini accounts</string>
+    <string name="ds_google_gemini_footer">Add as many keys as you like, each with its own name. Open one to use it for the main chat or new tasks.</string>
+    <string name="ds_google_none">No Gemini account yet</string>
+    <string name="ds_google_add">Add Gemini account</string>
+    <string name="ds_google_get_key">Get a key from Google AI Studio</string>
+    <string name="ds_google_antigravity">Antigravity subscriptions</string>
+    <string name="ds_google_antigravity_footer">Google lets an Antigravity subscription run only in its own app and command line tool, so it can’t be signed in here. Each computer uses the account signed in there. Tasks you start on that computer can use it.</string>
+    <string name="ds_google_offline">Offline</string>
+    <string name="ds_google_checking">Checking…</string>
+    <string name="ds_google_ready">Ready</string>
+    <string name="ds_google_missing">Not signed in</string>
+    <string name="ds_google_failed">Couldn’t check</string>
+    <string name="ds_google_no_computers">No connected computers</string>
+    <string name="ds_google_check_computers">Check again</string>
+    <string name="ds_google_set_up">Set up Antigravity CLI</string>
+    <string name="ds_models_not_used">Not used</string>
+    <string name="ds_models_for_footer">Choosing a paid API account here allows it to be charged.</string>
+    <plurals name="ds_google_models">
+        <item quantity="one">%d model</item>
+        <item quantity="other">%d models</item>
+    </plurals>
 </resources>

@@ -41,7 +41,6 @@ import surf.comma.android.scroll.widget.ScrollContainer
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -61,6 +60,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import surf.comma.android.R
+import surf.comma.android.ui.widget.Notice
 import surf.comma.android.media.picker.MediaAccess
 import surf.comma.android.media.picker.MediaPickerChoice
 import surf.comma.android.media.picker.MediaPickerSheet
@@ -963,6 +963,15 @@ class ComposerView @JvmOverloads constructor(
         showMediaSheet(activity)
     }
 
+    /** The "+" in the window, at rest: what the picker grows out of. Null when it is not on screen. */
+    private fun plusInWindow(): RectF? {
+        if (!plusButton.isShown || plusButton.width == 0) return null
+        val at = IntArray(2).also(plusButton::getLocationInWindow)
+        val x = at[0] + plusButton.width * plusButton.scaleX / 2f
+        val y = at[1] + plusButton.height * plusButton.scaleY / 2f
+        return RectF(x - plusButton.width / 2f, y - plusButton.height / 2f, x + plusButton.width / 2f, y + plusButton.height / 2f)
+    }
+
     private fun showMediaSheet(activity: ComponentActivity) {
         if (mediaSheet != null) return
         dismiss()
@@ -998,7 +1007,7 @@ class ComposerView @JvmOverloads constructor(
                 mediaSheet = null
                 pickingQuestion = null
             }
-        })
+        }, from = if (question == null) plusInWindow() else null)
         mediaSheet = sheet
         sheet.show()
     }
@@ -1362,7 +1371,7 @@ class ComposerView @JvmOverloads constructor(
     }
 
     private fun toast(message: Int, vararg args: Any) {
-        Toast.makeText(context, context.getString(message, *args), Toast.LENGTH_SHORT).show()
+        Notice.show(context, context.getString(message, *args))
     }
 
     // ---- Send snapshot ----

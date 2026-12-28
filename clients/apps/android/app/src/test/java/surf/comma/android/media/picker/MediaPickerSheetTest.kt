@@ -3,6 +3,7 @@ package surf.comma.android.media.picker
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +18,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -60,9 +62,13 @@ class MediaPickerSheetTest {
         override fun closed() = Unit
     }
 
+    // A spring handler left by an earlier test drives nothing here.
+    @Before fun frames() = Class.forName("androidx.dynamicanimation.animation.AnimationHandler").getDeclaredField("sAnimatorHandler")
+        .apply { isAccessible = true }.let { (it.get(null) as ThreadLocal<*>).remove() }
+
     @After fun restore() { LiquidGlass.enabled = false }
 
-    private fun open(limit: Int = 8, block: (ComponentActivity, Library, MediaPickerSheet) -> Unit) {
+    private fun open(limit: Int = 8, from: RectF? = null, block: (ComponentActivity, Library, MediaPickerSheet) -> Unit) {
         Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
             val activity = controller.get()
             activity.setTheme(R.style.Theme_Chat)
@@ -70,7 +76,7 @@ class MediaPickerSheetTest {
             activity.setContentView(FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) })
             settle()
             val library = Library(activity.contentResolver)
-            val sheet = MediaPickerSheet(activity, limit, false, actions, { MediaAccess.FULL }, library) { item ->
+            val sheet = MediaPickerSheet(activity, limit, false, actions, from, { MediaAccess.FULL }, library) { item ->
                 Bitmap.createBitmap(120, 90, Bitmap.Config.ARGB_8888).apply {
                     eraseColor(Color.HSVToColor(floatArrayOf(item.id * 37f % 360f, 0.5f, 0.7f)))
                 }
@@ -153,6 +159,39 @@ class MediaPickerSheetTest {
                 val pixel = shot.getPixel(at[0] + cell.width / 2, at[1] + 20)
                 assertTrue("a picture is on screen", maxOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)) > 150)
             }
+        }
+    }
+
+    @Test fun `it grows out of the plus button and never shows outside its shape on the way`() {
+        val scale = android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
+            .apply { isAccessible = true }
+        val before = android.animation.ValueAnimator.getDurationScale()
+        scale.invoke(null, 1f)
+        // Frames come one by one, so that the way there can be seen.
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
+        try {
+        for (glass in listOf(true, false)) {
+            LiquidGlass.enabled = glass
+            Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
+                val activity = controller.get()
+                activity.setTheme(R.style.Theme_Chat)
+                controller.setup()
+                activity.setContentView(FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) })
+                settle()
+                val decor = activity.window.decorView
+                val plus = RectF(30f, decor.height - 200f, 150f, decor.height - 80f)
+                val sheet = MediaPickerSheet(activity, 8, false, actions, plus, { MediaAccess.FULL }, Library(activity.contentResolver)) { null }
+                sheet.show()
+                val tops = (0 until 60).map { settle(1); IntArray(2).also(sheet.grid::getLocationInWindow)[1] }
+                assertTrue("it moves on the way", tops.distinct().size > 3)
+                assertTrue("the sheet is open", sheet.grid.isShown)
+                sheet.remove()
+            }
+        }
+        } finally {
+            org.robolectric.shadows.ShadowChoreographer.setPaused(false)
+            scale.invoke(null, before)
         }
     }
 

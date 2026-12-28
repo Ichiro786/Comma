@@ -31,7 +31,7 @@ internal class SpeakerAvatars(private val timeline: ChatTimelineView) : Recycler
     private val density = timeline.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     /** White on a tint, as on the brand bubble and the People lists' faces. */
-    private val onTint = ChatPalette.from(timeline.context).userText
+    private val onTint = android.graphics.Color.WHITE
     private val letters = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = onTint
         typeface = uiSansAt(UiSansSemiBold)

@@ -10,10 +10,13 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.dynamicanimation.animation.FloatPropertyCompat
 import kotlinx.coroutines.Job
 import surf.comma.android.R
 import surf.comma.android.ui.composer.ComposerStyle
 import surf.comma.android.ui.theme.DesignFonts
+import surf.comma.android.ui.theme.DesignSpring
+import surf.comma.android.ui.theme.SurfaceSpec
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -69,6 +72,8 @@ internal class MediaCellView(context: Context, private val paints: MediaCellPain
     private var orderText = ""
     private var lengthText = ""
     private var load: Job? = null
+    private var picked = 0f
+    private var pop: DesignSpring<MediaCellView>? = null
     private val from = Rect()
     private val to = RectF()
 
@@ -102,9 +107,15 @@ internal class MediaCellView(context: Context, private val paints: MediaCellPain
         invalidate()
     }
 
-    fun selected(value: Int) {
+    /** [moving] for a pick made just now: the badge pops and the picture gives way. Cells that fly past only change. */
+    fun selected(value: Int, moving: Boolean = false) {
         if (order == value) return
+        val was = order > 0
         order = value
+        if (was != (value > 0)) {
+            if (moving && isAttachedToWindow) (pop ?: DesignSpring(this, PICKED, SurfaceSpec.openAlong, 0.004f).also { pop = it }).animateTo(if (value > 0) 1f else 0f)
+            else { pop?.cancel(); picked = if (value > 0) 1f else 0f }
+        }
         orderText = if (value > 0) value.toString() else ""
         isSelected = value > 0
         invalidate()
@@ -134,14 +145,17 @@ internal class MediaCellView(context: Context, private val paints: MediaCellPain
             // The middle square of the picture fills the cell.
             val side = min(it.width, it.height)
             from.set((it.width - side) / 2, (it.height - side) / 2, (it.width + side) / 2, (it.height + side) / 2)
-            to.set(0f, 0f, width.toFloat(), height.toFloat())
+            val give = width * GIVE * picked
+            to.set(give, give, width - give, height - give)
             canvas.drawBitmap(it, from, to, paints.picture)
         }
-        if (order > 0) canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paints.veil)
+        if (picked > 0f) canvas.drawRect(to, paints.veil)
         if (lengthText.isNotEmpty()) canvas.drawText(lengthText, paints.inset, height - paints.inset - paints.text.descent(), paints.text)
         val x = width - paints.inset - paints.badgeRadius
         val y = paints.inset + paints.badgeRadius
-        canvas.drawCircle(x, y, paints.badgeRadius, if (order > 0) paints.badge else paints.hollow)
+        canvas.drawCircle(x, y, paints.badgeRadius, paints.hollow)
+        // Past 1 the spring carries the badge a little over its size, and back.
+        if (picked > 0f) canvas.drawCircle(x, y, paints.badgeRadius * picked, paints.badge)
         canvas.drawCircle(x, y, paints.badgeRadius, paints.ring)
         if (order > 0) canvas.drawText(orderText, x, y - (paints.number.ascent() + paints.number.descent()) / 2f, paints.number)
     }
@@ -162,6 +176,12 @@ internal class MediaCellView(context: Context, private val paints: MediaCellPain
     }
 
     internal companion object {
+        /** How much of its side a picked picture gives way on each edge. */
+        private const val GIVE = 0.05f
+        private val PICKED = object : FloatPropertyCompat<MediaCellView>("cellPicked") {
+            override fun getValue(cell: MediaCellView) = cell.picked
+            override fun setValue(cell: MediaCellView, value: Float) { cell.picked = value; cell.invalidate() }
+        }
         private val DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 
         fun length(millis: Long): String {

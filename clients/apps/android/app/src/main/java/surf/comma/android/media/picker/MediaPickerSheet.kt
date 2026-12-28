@@ -3,18 +3,20 @@ package surf.comma.android.media.picker
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Outline
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -22,7 +24,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -46,11 +47,15 @@ import surf.comma.android.scroll.widget.LinearLayoutManager
 import surf.comma.android.scroll.widget.RecyclerView
 import surf.comma.android.ui.composer.ComposerStyle
 import surf.comma.android.ui.kit.selectionTick
-import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography
+import surf.comma.android.ui.theme.SurfaceSpec
+import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.widget.GlassBackdrop
 import surf.comma.android.ui.widget.LiquidGlass
+import surf.comma.android.ui.widget.Notice
+import surf.comma.android.ui.widget.SurfaceLight
+import surf.comma.android.ui.widget.solidSurface
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -62,6 +67,9 @@ import kotlin.math.roundToInt
  * The app's own photo and video picker, a sheet that rises from the composer in the same window. With the glass on it
  * is the composer's glass over the page; with it off, an opaque sheet. It follows the finger between half and full
  * height, closes on a drag down, the dim or back (which it follows), and picks at most [limit] items in order.
+ *
+ * It grows out of [from], the control that asked for it, as one shape: the glass widens and rises into the sheet, and
+ * its content comes in once there is room for it. It stretches past full height (docs/DESIGN.md §9.1).
  */
 internal class MediaPickerSheet(
     private val activity: ComponentActivity,
@@ -69,6 +77,7 @@ internal class MediaPickerSheet(
     /** For a question card's answer: images only, with no camera or files. */
     private val imagesOnly: Boolean,
     private val actions: Actions,
+    private val from: RectF? = null,
     private val access: () -> MediaAccess = { MediaAccess.of(activity) },
     private val library: MediaLibrary = MediaLibrary(activity.contentResolver, imagesOnly),
     /** Reads a thumbnail; replaceable in tests. */
@@ -123,24 +132,89 @@ internal class MediaPickerSheet(
         set(value) {
             if (field == value) return
             field = value
-            sheet.translationY = value
-            // The bar stays on screen while the sheet is at half height.
-            bottomBar.translationY = -value.coerceAtLeast(0f)
-            val height = card.height.toFloat()
-            if (height <= 0f) return
-            scrim.alpha = (1f - value / height).coerceIn(0f, 1f)
-            // The glass is shaded in whole pixels: a frame that moves it by less keeps what is on screen.
-            val top = value.coerceAtLeast(0f).roundToInt()
-            if (top == glassTop) return
-            glassTop = top
-            backdrop?.setShape(RectF(0f, top.toFloat(), card.width.toFloat(), height), radius)
+            place()
         }
-    private var glassTop = -1
+    /** How far it has grown from [from] into the sheet: 0 the control, 1 the sheet. */
+    private var grown = 1f
+        set(value) {
+            field = value
+            place()
+        }
+    /** How far the finger has pulled it past full height, in px, and how far along its preview the back gesture is. */
+    private var over = 0f
+        set(value) {
+            field = value
+            place()
+        }
+    private var leaning = 0f
+        set(value) {
+            field = value
+            place()
+        }
+    private val shape = RectF()
+    private val shaded = Rect()
+
+    /** Puts the sheet, its glass and the dim where the drag, the growth and the back gesture have them. */
+    private fun place() {
+        val height = card.height.toFloat()
+        val width = card.width.toFloat()
+        sheet.translationY = offset
+        // The bar stays on screen while the sheet is at half height.
+        bottomBar.translationY = -offset.coerceAtLeast(0f)
+        if (height <= 0f) return
+        scrim.alpha = (1f - offset / height).coerceIn(0f, 1f) * (1f - leaning * LEAN_DIM)
+        val stretch = SurfaceSpec.stretch(over, density)
+        val shrink = 1f - (1f - SurfaceSpec.BACK_SCALE) * leaning
+        val wide = shrink * (1f - stretch * SurfaceSpec.SQUEEZE_SHARE)
+        sheet.pivotX = width / 2f
+        // Its foot stays where it is while the rest gives.
+        sheet.pivotY = height - offset
+        sheet.scaleX = wide
+        sheet.scaleY = shrink * (1f + stretch)
+        shape.set(width / 2f * (1f - wide), height - (height - offset) * sheet.scaleY, width / 2f * (1f + wide), height)
+        var round = radius
+        val start = from
+        val growing = grown < 1f && start != null
+        if (growing) {
+            // The sheet's own coordinates start at the card's corner; the control was measured in the window.
+            val t = grown.coerceIn(0f, 1f)
+            val left = start!!.left - card.left
+            val right = start.right - card.left
+            shape.left = left + (shape.left - left) * t
+            shape.right = right + (shape.right - right) * t
+            shape.bottom = (start.bottom - card.top).let { it + (height - it) * t }
+            shape.top = minOf(shape.top, shape.bottom - start.height())
+            round = start.height() / 2f + (radius - start.height() / 2f) * t
+            sheet.alpha = ((t - CONTENT_FROM) / (1f - CONTENT_FROM)).coerceIn(0f, 1f)
+        } else sheet.alpha = 1f
+        if (growing != clipping) {
+            clipping = growing
+            sheet.clipToOutline = growing || backdrop == null
+        }
+        cut.set(shape)
+        cut.offset(0f, -offset)
+        cutRound = round
+        if (growing) sheet.invalidateOutline()
+        // The glass is shaded in whole pixels: a frame that moves it by less keeps what is on screen.
+        shape.round(now)
+        if (now == shaded && round == shadedRound) return
+        shaded.set(now)
+        shadedRound = round
+        backdrop?.setShape(shape, round)
+    }
+
+    private val now = Rect()
+    private var shadedRound = -1f
+    /** The part of the sheet inside its shape while it grows, in the sheet's own coordinates. */
+    private val cut = RectF()
+    private var cutRound = 0f
+    private var clipping = false
+    private val density = activity.resources.displayMetrics.density
+    private val growth = DesignSpring(this, property("pickerGrowth", { it.grown }, { s, v -> s.grown = v }), SurfaceSpec.openAcross, 0.002f)
+    private val letOut = DesignSpring(this, property("pickerOver", { it.over }, { s, v -> s.over = v }), SurfaceSpec.settle, 0.5f)
+    private val straighten = DesignSpring(this, property("pickerLean", { it.leaning }, { s, v -> s.leaning = v }), SurfaceSpec.settle, 0.002f)
     private val halfOffset: Float get() = (card.height - root.height * HALF_SHARE).coerceAtLeast(0f)
-    private val spring = DesignSpring(this, object : FloatPropertyCompat<MediaPickerSheet>("pickerOffset") {
-        override fun getValue(target: MediaPickerSheet) = target.offset
-        override fun setValue(target: MediaPickerSheet, value: Float) { target.offset = value }
-    }, DesignMotion.springSpatial)
+    private val spring = DesignSpring(this, property("pickerOffset", { it.offset }, { s, v -> s.offset = v }), SurfaceSpec.settle)
 
     private val albumButton = chip("")
     private val searchButton = ImageButton(activity)
@@ -161,30 +235,19 @@ internal class MediaPickerSheet(
     private val gridAdapter = GridAdapter()
 
     private val back = object : OnBackPressedCallback(true) {
-        private var from = 0f
-
-        override fun handleOnBackStarted(backEvent: BackEventCompat) {
-            spring.cancel()
-            from = offset
-        }
-
         override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-            offset = from + backEvent.progress * (card.height - from) * BACK_PREVIEW
+            straighten.cancel()
+            leaning = SurfaceSpec.backProgress(backEvent.progress)
         }
 
-        override fun handleOnBackCancelled() = spring.animateTo(from)
+        override fun handleOnBackCancelled() = straighten.animateTo(0f)
 
         override fun handleOnBackPressed() {
-            if (peek.visibility == View.VISIBLE) {
-                hidePeek()
-                spring.animateTo(from)
-            } else if (searchField.visibility == View.VISIBLE) {
-                showSearch(false)
-                spring.animateTo(from)
-            } else if (albumList.visibility == View.VISIBLE) {
-                showAlbums(false)
-                spring.animateTo(from)
-            } else dismiss()
+            if (peek.visibility == View.VISIBLE) hidePeek()
+            else if (searchField.visibility == View.VISIBLE) showSearch(false)
+            else if (albumsUp) showAlbums(false)
+            else return dismiss()
+            straighten.animateTo(0f)
         }
     }
 
@@ -206,11 +269,17 @@ internal class MediaPickerSheet(
         card.post {
             if (removed) return@post
             installMaterial(margin, top)
-            offset = card.height.toFloat()
+            if (from != null && ComposerStyle.motionEnabled) {
+                grown = 0f
+                offset = (from.top - card.top).coerceIn(0f, card.height.toFloat())
+            } else offset = card.height.toFloat()
             // The first frame with the glass is the slowest; the spring waits it out, or it would jump that far.
             var risen = false
             val rise = Runnable {
-                if (!risen && !removed && !closing) spring.animateTo(halfOffset)
+                if (!risen && !removed && !closing) {
+                    spring.animateTo(halfOffset)
+                    growth.animateTo(1f)
+                }
                 risen = true
             }
             card.viewTreeObserver.registerFrameCommitCallback(rise)
@@ -227,7 +296,7 @@ internal class MediaPickerSheet(
         albumsLoading?.cancel()
         albumsLoading = null
         restart()
-        if (albumList.visibility == View.VISIBLE) loadAlbums()
+        if (albumsUp) loadAlbums()
     }
 
     /** Counting every folder reads the whole library, so it waits until the folders are asked for. */
@@ -292,12 +361,15 @@ internal class MediaPickerSheet(
             backdrop = GlassBackdrop(activity, root, layer, bounds, radius, shadow = true)
             card.background = backdrop
         } else {
-            sheet.background = GradientDrawable().apply {
-                setColor(style.bgPrimary)
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-                setStroke(1, style.borderPrimary)
+            sheet.solidSurface(radius, bottomCorners = false)
+        }
+        sheet.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                if (clipping) outline.setRoundRect(cut.left.toInt(), cut.top.toInt(), cut.right.toInt(), cut.bottom.toInt(), cutRound)
+                else outline.setRoundRect(0, 0, view.width, view.height + radius.toInt(), radius)
             }
         }
+        if (backdrop != null) sheet.foreground = SurfaceLight(activity, radius, bottomCorners = false)
     }
 
     private fun build() {
@@ -324,7 +396,7 @@ internal class MediaPickerSheet(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(style.dp(12), style.dp(8), style.dp(12), style.dp(8))
         }
-        albumButton.setOnClickListener { showAlbums(albumList.visibility != View.VISIBLE) }
+        albumButton.setOnClickListener { showAlbums(!albumsUp) }
         filesButton.setOnClickListener { finish(actions::files) }
         systemButton.setOnClickListener { finish(actions::systemPicker) }
         header.addView(albumButton)
@@ -410,7 +482,6 @@ internal class MediaPickerSheet(
         content.addView(empty)
         albumList.layoutManager = LinearLayoutManager(activity)
         albumList.adapter = AlbumAdapter()
-        albumList.setBackgroundColor(style.bgPrimary)
         albumList.visibility = View.GONE
         content.addView(albumList, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         sheet.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -479,13 +550,32 @@ internal class MediaPickerSheet(
     }
 
     private fun showAlbums(show: Boolean) {
-        albumList.visibility = if (show) View.VISIBLE else View.GONE
-        grid.visibility = if (show) View.INVISIBLE else View.VISIBLE
+        if (show == albumsUp) return
+        albumsUp = show
+        // The folders come down from their button as the grid sinks back, and the other way round; either may turn mid-way.
+        albumList.pivotY = 0f
+        folders.animateTo(if (show) 1f else 0f)
         if (show) {
             loadAlbums()
             spring.animateTo(0f)
         }
     }
+
+    private var albumsUp = false
+    /** 0 with the grid, 1 with the folders. */
+    private var foldersShown = 0f
+        set(value) {
+            field = value
+            val t = value.coerceIn(0f, 1f)
+            albumList.visibility = if (value > 0.01f) View.VISIBLE else View.GONE
+            albumList.alpha = t
+            albumList.translationY = -(1f - value) * style.dp(24)
+            albumList.scaleY = SurfaceSpec.ENTER_SCALE + (1f - SurfaceSpec.ENTER_SCALE) * value
+            grid.visibility = if (value > 0.99f) View.INVISIBLE else View.VISIBLE
+            // Gone before the folders read, so no row shows through another.
+            grid.alpha = (1f - t * 2f).coerceIn(0f, 1f)
+        }
+    private val folders = DesignSpring(this, property("pickerFolders", { it.foldersShown }, { s, v -> s.foldersShown = v }), SurfaceSpec.openAcross, 0.004f)
 
     private fun showSearch(show: Boolean) {
         searchField.visibility = if (show) View.VISIBLE else View.GONE
@@ -577,8 +667,8 @@ internal class MediaPickerSheet(
     private fun toggle(item: MediaItem) {
         val replaced = if (limit == 1) selection.items.firstOrNull() else null
         if (!selection.toggle(item)) {
-            grid.performHapticFeedback(HapticFeedbackConstants.REJECT)
-            Toast.makeText(activity, activity.getString(R.string.composer_attach_limit, limit), Toast.LENGTH_SHORT).show()
+            SurfaceTick.REJECT.on(grid)
+            Notice.show(activity, activity.getString(R.string.composer_attach_limit, limit))
             return
         }
         // Orders change for every picked cell, so all cells on screen follow.
@@ -587,7 +677,7 @@ internal class MediaPickerSheet(
             for (column in 0 until row.childCount) {
                 val cell = row.getChildAt(column) as? MediaCellView ?: continue
                 val shown = cell.item ?: continue
-                cell.selected(selection.order(shown))
+                cell.selected(selection.order(shown), moving = true)
             }
         }
         grid.selectionTick()
@@ -629,9 +719,10 @@ internal class MediaPickerSheet(
         addButton.text = activity.resources.getQuantityString(R.plurals.media_picker_add, count, count)
     }
 
-    private fun showPeek(item: MediaItem) {
-        peek.visibility = View.VISIBLE
+    private fun showPeek(item: MediaItem, cell: View) {
         peek.clear()
+        peek.open(cell)
+        SurfaceTick.HOLD.on(grid)
         // What the grid already has, at once, until the larger one is read.
         thumbnails.load(item) { if (peek.visibility == View.VISIBLE) peek.show(it) }?.cancel()
         peekLoad?.cancel()
@@ -646,8 +737,7 @@ internal class MediaPickerSheet(
 
     private fun hidePeek() {
         peekLoad?.cancel()
-        peek.visibility = View.GONE
-        peek.clear()
+        peek.leave()
     }
 
     private fun recycle(row: View) {
@@ -669,7 +759,7 @@ internal class MediaPickerSheet(
         val item = (cell as MediaCellView).item
         if (item != null) toggle(item) else finish(actions::camera)
     }
-    private val hold = View.OnLongClickListener { cell -> (cell as MediaCellView).item?.let(::showPeek) != null }
+    private val hold = View.OnLongClickListener { cell -> (cell as MediaCellView).item?.let { showPeek(it, cell) } != null }
 
     private inner class GridAdapter : RecyclerView.Adapter<Holder>() {
         init {
@@ -784,7 +874,7 @@ internal class MediaPickerSheet(
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
                     if (abs(dy) > slop && abs(dy) > abs(dx)) {
-                        val list = if (albumList.visibility == View.VISIBLE) albumList else grid
+                        val list = if (albumsUp) albumList else grid
                         if ((dy > 0 && !list.canScrollVertically(-1)) || (dy < 0 && offset > 0f)) {
                             dragging = true
                             downY = event.rawY
@@ -797,6 +887,7 @@ internal class MediaPickerSheet(
 
         private fun start(event: MotionEvent) {
             spring.cancel()
+            letOut.cancel()
             downX = event.rawX
             downY = event.rawY
             downOffset = offset
@@ -822,7 +913,12 @@ internal class MediaPickerSheet(
                         dragging = true
                         downY = event.rawY
                     }
-                    if (dragging) offset = (downOffset + event.rawY - downY).coerceAtLeast(0f)
+                    if (dragging) {
+                        val at = downOffset + event.rawY - downY
+                        over = (-at).coerceAtLeast(0f)
+                        offset = at.coerceAtLeast(0f)
+                        arm(offset > halfOffset + (card.height - halfOffset) * DISMISS_SHARE)
+                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     velocity?.computeCurrentVelocity(1000)
@@ -836,7 +932,18 @@ internal class MediaPickerSheet(
             return true
         }
 
+        private var armed = false
+
+        /** A tick as letting go starts to mean closing, and one as it stops. */
+        private fun arm(now: Boolean) {
+            if (now == armed) return
+            armed = now
+            (if (now) SurfaceTick.ARM else SurfaceTick.DISARM).on(this)
+        }
+
         private fun settle(speed: Float) {
+            armed = false
+            if (over > 0f) letOut.animateTo(0f)
             val half = halfOffset
             val end = card.height.toFloat()
             val fling = style.dp(FLING_DP)
@@ -870,10 +977,18 @@ internal class MediaPickerSheet(
         const val FLING_DP = 1200
         const val HALF_SHARE = 0.6f
         const val DISMISS_SHARE = 0.35f
-        const val BACK_PREVIEW = 0.2f
+        const val LEAN_DIM = 0.4f
+        /** How far the shape has grown before its content starts to show. */
+        const val CONTENT_FROM = 0.45f
         const val SCRIM = 0x40000000
         const val PEEK_DIM = 0xE6000000.toInt()
         const val HEADING = 0
         const val CELLS = 1
+
+        fun property(name: String, get: (MediaPickerSheet) -> Float, set: (MediaPickerSheet, Float) -> Unit) =
+            object : FloatPropertyCompat<MediaPickerSheet>(name) {
+                override fun getValue(target: MediaPickerSheet) = get(target)
+                override fun setValue(target: MediaPickerSheet, value: Float) = set(target, value)
+            }
     }
 }

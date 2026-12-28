@@ -42,6 +42,7 @@ import surf.comma.android.ui.kit.tactile
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
+import surf.comma.android.ui.theme.SurfaceSpec
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.widget.GlassMark
 import surf.comma.android.ui.widget.GlassShape
@@ -1059,6 +1060,24 @@ class ShellTabBar(context: Context) : ViewGroup(context) {
         morph.open(geometry.menuHeight / density)
         riseRows()
         startMorph()
+    }
+
+    private val backX = DesignSpring(this, DynamicAnimation.SCALE_X, SurfaceSpec.settle)
+    private val backY = DesignSpring(this, DynamicAnimation.SCALE_Y, SurfaceSpec.settle)
+
+    /** The open menu gives way under the back gesture, towards the bar it folds into. */
+    fun menuBackProgressed(progress: Float) {
+        backX.cancel()
+        backY.cancel()
+        pivotX = width / 2f
+        pivotY = height.toFloat()
+        scaleX = 1f - (1f - SurfaceSpec.BACK_SCALE) * SurfaceSpec.backProgress(progress)
+        scaleY = scaleX
+    }
+
+    fun menuBackEnded() {
+        backX.animateTo(1f)
+        backY.animateTo(1f)
     }
 
     /** Folds the menu back into the bar, from wherever the glass has got to. */

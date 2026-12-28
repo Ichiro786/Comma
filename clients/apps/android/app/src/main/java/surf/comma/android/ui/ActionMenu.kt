@@ -1,39 +1,30 @@
 package surf.comma.android.ui
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import androidx.annotation.DrawableRes
-import androidx.dynamicanimation.animation.DynamicAnimation
 import surf.comma.android.R
 import surf.comma.android.ui.kit.dp
 import surf.comma.android.ui.kit.label
 import surf.comma.android.ui.kit.pressedFill
-import surf.comma.android.ui.kit.rounded
-import surf.comma.android.ui.theme.DesignMotion
-import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography.Level
-import surf.comma.android.ui.widget.GlassMenuLayer
 import surf.comma.android.ui.widget.GlassMenuMorph
 import surf.comma.android.ui.widget.LiquidGlass
+import surf.comma.android.ui.widget.MenuSurface
 
 /**
  * A menu as the iOS app's context and toolbar menus draw it: a rounded card of rows, each its title with the
  * glyph at the trailing edge, groups split by a thicker rule, destructive rows in red, a check on a chosen row and
- * disabled rows greyed. It grows out of its anchor on the scale spring and fades in with the menu timing; a
+ * disabled rows greyed. It is a [MenuSurface], or grows out of a small glass control as its own shape; a
  * long press opens it with a tick. Choosing a row closes the menu first, then acts.
  */
 class ActionMenu(private val context: Context) {
@@ -73,33 +64,10 @@ class ActionMenu(private val context: Context) {
         val width = context.dp(WIDTH_DP)
         val list = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            val radius = context.dp(14).toFloat()
-            background = rounded(context.getColor(R.color.token_card_primary), radius, context.getColor(R.color.token_border_primary), 1)
-            clipToOutline = true
-            outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: android.graphics.Outline) =
-                    outline.setRoundRect(0, 0, view.width, view.height, radius)
-            }
-            elevation = context.dp(16).toFloat()
-            alpha = 0f
         }
         val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         list.addView(rows, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // The popup window clips what it draws, so the frame leaves room for the card's whole shadow; it falls
-        // further below the card than above or beside it.
-        val side = context.dp(SHADOW_SIDE_DP)
-        val top = context.dp(SHADOW_TOP_DP)
-        val bottom = context.dp(SHADOW_BOTTOM_DP)
-        val frame = FrameLayout(context).apply {
-            setPadding(side, top, side, bottom)
-            clipChildren = false
-            clipToPadding = false
-            addView(list, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
         var dismiss: () -> Unit = {}
-        // A tap in the shadow room is a tap outside the card.
-        frame.setOnClickListener { dismiss() }
-        list.isClickable = true
         // A choice menu keeps its titles in one column whether or not a row is checked.
         val checkColumn = entries.any { it is Item && it.checked }
         entries.dropLastWhile { it == Divider }.forEach { entry ->
@@ -113,8 +81,8 @@ class ActionMenu(private val context: Context) {
                 is Item -> rows.addView(row(entry, { dismiss() }, checkColumn), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
         }
-        frame.measure(View.MeasureSpec.makeMeasureSpec(width + side * 2, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        val card = frame.measuredHeight - top - bottom
+        list.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        val card = list.measuredHeight
         val screen = Rect().also { anchor.getWindowVisibleDisplayFrame(it) }
         val location = IntArray(2).also(anchor::getLocationInWindow)
         val gap = context.dp(4)
@@ -135,54 +103,33 @@ class ActionMenu(private val context: Context) {
             else -> location[1] - gap - card
         }.coerceAtLeast(screen.top + edge)
         val placed = RectF(cardX.toFloat(), cardY.toFloat(), (cardX + width).toFloat(), (cardY + card).toFloat())
-        val layer = GlassMenuLayer.over(anchor, placed)
-        if (layer != null) {
-            val radius = context.dp(if (morphs) MORPH_RADIUS_DP else 14).toFloat()
-            val backdrop = layer.backdrop(placed, radius, shadow = morphs)
-            list.background = backdrop
-            dismiss = layer::dismiss
-            layer.show(frame, cardX - side, cardY - top)
-            if (morphs) {
-                val whole = RectF(0f, 0f, width.toFloat(), card.toFloat())
-                val start = RectF(rest).apply {
-                    offset(-placed.left, -placed.top)
-                    intersect(whole)
-                }
-                val morph = GlassMenuMorph(list, rows, anchor, backdrop, start, whole, radius)
-                // The glass draws the shadow past the card, so only the rows are clipped.
-                list.clipToOutline = false
-                list.elevation = 0f
-                rows.outlineProvider = morph
-                rows.clipToOutline = true
-                list.alpha = 1f
-                layer.morph = morph
-                morph.open()
-                return
-            }
-        } else {
-            val popup = PopupWindow(frame, width + side * 2, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
-                animationStyle = 0
-                isOutsideTouchable = true
-                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                elevation = 0f
-                // Only the transparent shadow room may pass the screen edge; the card itself is kept on screen below.
-                isClippingEnabled = false
-            }
-            dismiss = popup::dismiss
-            popup.showAtLocation(anchor, Gravity.NO_GRAVITY, cardX - side, cardY - top)
+        val surface = MenuSurface(anchor, list, placed)
+        dismiss = surface::dismiss
+        val layer = surface.layer
+        if (layer == null || !morphs) {
+            // Out of the middle of what was pressed, along the way it opens.
+            surface.open(location[0] + anchor.width / 2f, if (below) placed.top else placed.bottom)
+            return
         }
-        list.pivotX = width.toFloat()
-        list.pivotY = if (below) 0f else card.toFloat()
-        list.scaleX = 0.9f
-        list.scaleY = 0.9f
-        DesignSpring(list, DynamicAnimation.SCALE_X, DesignMotion.springScale).animateTo(1f)
-        DesignSpring(list, DynamicAnimation.SCALE_Y, DesignMotion.springScale).animateTo(1f)
-        ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = DesignMotion.durationMillis(DesignMotion.menuEnter)
-            interpolator = DesignMotion.smoothOut
-            addUpdateListener { list.alpha = it.animatedValue as Float }
-            start()
+        val radius = context.dp(MORPH_RADIUS_DP).toFloat()
+        val backdrop = layer.backdrop(placed, radius, shadow = true)
+        list.background = backdrop
+        surface.put()
+        val whole = RectF(0f, 0f, width.toFloat(), card.toFloat())
+        val start = RectF(rest).apply {
+            offset(-placed.left, -placed.top)
+            intersect(whole)
         }
+        val morph = GlassMenuMorph(list, rows, anchor, backdrop, start, whole, radius)
+        // The light follows no shape on its way there; the glass's own rim does.
+        list.foreground = null
+        // The glass draws the shadow past the card, so only the rows are clipped.
+        list.clipToOutline = false
+        list.elevation = 0f
+        rows.outlineProvider = morph
+        rows.clipToOutline = true
+        layer.morph = morph
+        morph.open()
     }
 
     private fun row(item: Item, dismiss: () -> Unit, checkColumn: Boolean): View {
@@ -237,8 +184,5 @@ class ActionMenu(private val context: Context) {
         const val WIDTH_DP = 240
         const val MORPH_ANCHOR_DP = 64
         const val MORPH_RADIUS_DP = 26
-        const val SHADOW_SIDE_DP = 28
-        const val SHADOW_TOP_DP = 20
-        const val SHADOW_BOTTOM_DP = 40
     }
 }

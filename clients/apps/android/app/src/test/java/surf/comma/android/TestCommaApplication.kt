@@ -24,6 +24,9 @@ import kotlin.coroutines.CoroutineContext
 class TestCommaApplication : CommaApplication() {
     override fun onCreate() {
         RenderClock.resume()
+        // A spring an earlier test left running holds a frame that never comes, and would hold every later spring too.
+        Class.forName("androidx.dynamicanimation.animation.AnimationHandler").getDeclaredField("sAnimatorHandler")
+            .apply { isAccessible = true }.let { (it.get(null) as ThreadLocal<*>).remove() }
         AsyncDifferConfig.Builder.setDefaultBackgroundThreadExecutor { it.run() }
         Background.compute = OffMainInPlace
         AuthGraph.install(TestAuthRepository(MemorySessions(), io = Dispatchers.Unconfined),

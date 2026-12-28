@@ -121,7 +121,12 @@ class AppShell(
     private var barThickness = 0
     /** Back folds the tab bar's open menu away before anything under it. */
     private val menuBack = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = tabBar.closeMenu()
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) = tabBar.menuBackProgressed(backEvent.progress)
+        override fun handleOnBackCancelled() = tabBar.menuBackEnded()
+        override fun handleOnBackPressed() {
+            tabBar.menuBackEnded()
+            tabBar.closeMenu()
+        }
     }
 
     init {
@@ -543,7 +548,7 @@ class AppShell(
         val layer = SearchLayer(this) {
             val current = search ?: return@SearchLayer
             search = null
-            card.removeView(current)
+            current.leave { card.removeView(current) }
         }
         search = layer
         card.addView(layer, card.indexOfChild(routerLayer), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {

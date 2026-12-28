@@ -97,12 +97,10 @@ class BlackSurfacesTest {
                 }
                 ConfirmDialog(activity, "Forget this memory?", "Prefers short answers", "Forget", destructive = true) {}.show()
                 settle()
-                // The dialog's own window is translucent; its card is what must be black.
-                val dialog = ShadowDialog.getLatestDialog()
-                val card = dialog.window!!.decorView.findViewById<View>(R.id.settings_dialog_confirm)
-                assertTrue(card.isShown)
-                shotOf("dialog-$kind", dialog.window!!)
-                dialog.dismiss()
+                // On the glass it lies in the page's window; without it, in its own, which is translucent.
+                val window = if (glass) activity.window else ShadowDialog.getLatestDialog().window!!
+                assertTrue(window.decorView.findViewById<View>(R.id.settings_dialog_confirm).isShown)
+                shotOf("dialog-$kind", window)
             }
             page { activity, _ ->
                 CommaSheet(activity, "Sheet", CommaSheet.Detent.LARGE).show()

@@ -13,6 +13,7 @@ import androidx.customview.widget.ViewDragHelper
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
+import surf.comma.android.ui.theme.SurfaceSpec
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -95,6 +96,14 @@ class DrawerHostLayout @JvmOverloads constructor(
 
     fun open() = settle(true)
     fun close() = settle(false)
+
+    /** Follows the back gesture: the drawer gives way a little towards its edge. */
+    fun backProgressed(progress: Float) {
+        spring.cancel()
+        moveTo(1f - SurfaceSpec.backProgress(progress) * (1f - SurfaceSpec.BACK_SCALE))
+    }
+
+    fun backCancelled() = settle(true)
 
     fun restoreOpen() {
         targetOpen = true

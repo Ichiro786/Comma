@@ -4,6 +4,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
@@ -39,6 +40,8 @@ internal class ChatHome(
     /** Tasks opened from cards in the chat; over everything, sidebar included. */
     val taskSheet: ChatTaskSheet
     private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) = root.backProgressed(backEvent.progress)
+        override fun handleOnBackCancelled() = root.backCancelled()
         override fun handleOnBackPressed() = close()
     }
 

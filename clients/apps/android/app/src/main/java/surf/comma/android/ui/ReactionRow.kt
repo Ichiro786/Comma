@@ -23,13 +23,13 @@ class ReactionChoice(
     val current: String?,
     /** Reacts, or takes the reaction back with null. */
     val onReact: (String?) -> Unit,
-    /** Opens every emoji. */
-    val onMore: () -> Unit,
+    /** Opens every emoji, out of the control given, for the message given. */
+    val onMore: (message: View, from: View) -> Unit,
 )
 
 /** The quick reactions over a message's menu, then a button to every emoji. Choosing the current one takes it back. */
 @SuppressLint("ViewConstructor")
-internal class ReactionRow(context: Context, choice: ReactionChoice, dismiss: () -> Unit) : LinearLayout(context) {
+internal class ReactionRow(context: Context, choice: ReactionChoice, message: View, dismiss: () -> Unit) : LinearLayout(context) {
     private val line = Paint().apply { color = context.getColor(R.color.token_border_primary) }
 
     init {
@@ -54,6 +54,7 @@ internal class ReactionRow(context: Context, choice: ReactionChoice, dismiss: ()
                 setOnClickListener {
                     selectionTick()
                     dismiss()
+                    if (!chosen) EmojiRecents.used(context, emoji)
                     choice.onReact(emoji.takeUnless { chosen })
                 }
             }, LayoutParams(dp(44), dp(44)))
@@ -67,8 +68,9 @@ internal class ReactionRow(context: Context, choice: ReactionChoice, dismiss: ()
             isClickable = true
             isFocusable = true
             setOnClickListener {
+                // The panel grows from here as the menu goes back.
+                choice.onMore(message, this)
                 dismiss()
-                choice.onMore()
             }
         }, LayoutParams(dp(44), dp(44)))
         if (ValueAnimator.areAnimatorsEnabled()) for (index in 0 until childCount) popIn(getChildAt(index), index)

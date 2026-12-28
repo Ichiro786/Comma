@@ -8,6 +8,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -34,6 +35,7 @@ import surf.comma.android.ui.kit.glass
 import surf.comma.android.ui.kit.label
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.widget.BackPreview
 
 /**
  * Task search over the tabs, opened from its button beside the Inbox tab, which leaves the selected tab as it is.
@@ -72,7 +74,10 @@ class SearchLayer(private val shell: Shell, private val onClosed: () -> Unit) : 
     private var failed = false
     private var searching: Job? = null
     private var attempt = 0
+    private val preview = BackPreview(this)
     private val back = object : OnBackPressedCallback(true) {
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) = preview.progressed(backEvent)
+        override fun handleOnBackCancelled() = preview.cancelled()
         override fun handleOnBackPressed() = dismiss()
     }
 
@@ -138,6 +143,18 @@ class SearchLayer(private val shell: Shell, private val onClosed: () -> Unit) : 
         hideKeyboard()
         onClosed()
     }
+
+    private var leaving = false
+
+    /** Fades from where it is and lets the page under it have every touch at once; [done] takes it away. */
+    fun leave(done: () -> Unit) {
+        leaving = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        animate().alpha(0f).setDuration(DesignMotion.durationMillis(DesignMotion.dialogExit))
+            .setInterpolator(DesignMotion.softInOut).withEndAction(done).start()
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent) = !leaving && super.dispatchTouchEvent(event)
 
     private fun hideKeyboard() {
         activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken, 0)

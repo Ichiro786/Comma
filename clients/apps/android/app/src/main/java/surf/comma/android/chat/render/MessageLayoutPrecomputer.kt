@@ -454,8 +454,8 @@ class MessageLayoutPrecomputer(
         fun dp(value: Float) = (value * density).toInt()
         fun sp(value: Float) = value * density * fontScale
         // A light platform bubble (WeChat, Telegram) takes that platform's dark text.
-        val palette = PlatformBubble.colors(message.platformSource, darkTheme)?.text
-            ?.takeIf { message.role == ChatRole.USER }?.let { palette.copy(userText = it) } ?: palette
+        val palette = PlatformBubble.colors(message.platformSource, darkTheme)
+            ?.takeIf { message.role == ChatRole.USER }?.let { palette.copy(userText = it.text ?: WHITE) } ?: palette
 
         val role = message.role
         val topMargin = (when {
@@ -1674,6 +1674,7 @@ class MessageLayoutPrecomputer(
         /** Message lines: looser for the assistant than inside the user bubble. */
         private const val AGENT_LINE_SP = 27f
         private const val USER_LINE_SP = 22f
+        private const val WHITE = 0xFFFFFFFF.toInt()
         private const val USER_BUBBLE_PAD_H_DP = 13f
         private const val USER_BUBBLE_PAD_V_DP = 12f
         /** The widest a bubble of text gets, as on iOS and the desktop. */

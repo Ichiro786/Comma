@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window of the system's own date and time pickers, on the app's solid surface. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="16dp">
+    <shape>
+        <solid android:color="@color/token_surface_solid" />
+        <stroke android:width="1dp" android:color="@color/token_surface_edge_side" />
+        <corners android:radius="28dp" />
+    </shape>
+</inset>

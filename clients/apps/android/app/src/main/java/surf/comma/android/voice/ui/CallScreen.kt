@@ -19,6 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
@@ -38,6 +39,7 @@ import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.SurfaceSpec
 import surf.comma.android.voice.CallController
 import surf.comma.android.voice.CallControllerState
 import kotlin.math.max
@@ -139,6 +141,13 @@ class CallScreen(
     private var lightStatusBars: Boolean? = null
 
     private val back = object : OnBackPressedCallback(false) {
+        // The page starts to fold into its card under the finger.
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            spring.cancel()
+            progress = SurfaceSpec.backProgress(backEvent.progress) * BACK_FOLD
+            applyProgress()
+        }
+        override fun handleOnBackCancelled() = spring.animateTo(0f)
         override fun handleOnBackPressed() = minimize()
     }
 
@@ -665,6 +674,8 @@ class CallScreen(
         /** How long "Call ended" stays after the user's own End. */
         const val USER_END_DWELL_MS = 800L
         const val ENTER_SCALE = 0.96f
+        /** How far towards its card a back gesture folds the page before it is let go. */
+        const val BACK_FOLD = 0.18f
         /** Colours reach the card's a little before the frame does. */
         const val COLOUR_LEAD = 1.4f
         /** The page's buttons are gone by 45 %, the card's start at 55 %. */

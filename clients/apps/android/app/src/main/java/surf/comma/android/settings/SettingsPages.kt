@@ -130,6 +130,8 @@ internal class RootPage(private val ctx: SettingsContext) : SettingsPage {
     private val location = SettingsRow(activity, R.drawable.ic_action_location, activity.getString(R.string.settings_share_location))
         .trailing(locationSwitch)
     private val theme = SettingsRow(activity, R.drawable.ic_settings_theme, activity.getString(R.string.settings_theme))
+    private val colors = SettingsRow(activity, R.drawable.ic_filter_label, activity.getString(R.string.colors_title))
+        .value(null, chevron = true).onClick { ctx.openFromList(ColorsPage(ctx)) }
     private val textSize = SettingsRow(activity, R.drawable.ic_settings_text_size, activity.getString(R.string.settings_font_size))
     private val glass = SettingsRow(activity, R.drawable.ic_settings_sparkles, activity.getString(R.string.settings_glass))
     private val mediaPicker = SettingsRow(activity, R.drawable.ic_composer_photo, activity.getString(R.string.settings_media_picker))
@@ -266,7 +268,11 @@ internal class RootPage(private val ctx: SettingsContext) : SettingsPage {
         val usage = link(R.drawable.ic_settings_info, R.string.ds_usage, open { surf.comma.android.settings.desktop.UsagePage(ctx) }).opens(surf.comma.android.settings.desktop.UsagePage.KEY)
         workspaceRows += listOf(router, usage)
         layout.section(SettingsSection(activity, activity.getString(R.string.ds_group_preferences))
-            .add(router).add(notifications).add(location).add(language).add(theme).add(textSize).add(glass).add(mediaPicker).add(usage))
+            .add(router).add(notifications).add(location).add(language).add(mediaPicker).add(usage))
+        colors.id = R.id.settings_colors
+        colors.opens(ColorsPage.KEY)
+        layout.section(SettingsSection(activity, activity.getString(R.string.settings_section_appearance))
+            .add(theme).add(colors).add(textSize).add(glass))
 
         val routines = link(R.drawable.ic_settings_sparkles, R.string.ds_routines, open { surf.comma.android.settings.desktop.RoutinesSettingsPage(ctx) }).opens(surf.comma.android.settings.desktop.RoutinesSettingsPage.KEY)
         val memory = link(R.drawable.ic_history_thinking, R.string.memory_title, open { surf.comma.android.settings.desktop.MemoryPage(ctx) }).opens(surf.comma.android.settings.desktop.MemoryPage.KEY)
@@ -476,6 +482,11 @@ internal class RootPage(private val ctx: SettingsContext) : SettingsPage {
         theme.value(themeLabel(local.theme))
         textSize.value(textSizeLabel(local.textSize))
         glass.value(glassLabel(local.glass))
+        colors.value(activity.getString(when (local.accent.source) {
+            surf.comma.android.ui.theme.AccentSource.COMMA -> R.string.colors_comma
+            surf.comma.android.ui.theme.AccentSource.DEVICE -> R.string.colors_from_device
+            surf.comma.android.ui.theme.AccentSource.PICKED -> R.string.colors_picked
+        }), chevron = true)
         developer?.invoke()
         markShown()
     }

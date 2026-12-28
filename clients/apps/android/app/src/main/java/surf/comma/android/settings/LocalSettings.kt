@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import surf.comma.android.ui.Appearance
 import surf.comma.android.ui.AppearanceStore
+import surf.comma.android.ui.theme.AccentChoice
+import surf.comma.android.ui.theme.AppAccent
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.widget.LiquidGlass
 import java.util.Collections
@@ -44,6 +46,7 @@ data class LocalSettingsState(
     val textSize: TextSize,
     val language: Language,
     val glass: Boolean = false,
+    val accent: AccentChoice = AccentChoice(),
     val personalMeetingBot: Boolean = false,
     /** The Router Chat shows its thread replies in the main chat; off folds them behind their root's thread bar. */
     val showThreadRepliesInMain: Boolean = false,
@@ -62,13 +65,14 @@ interface LocalSettingsBackend {
     fun applyTextSize(value: TextSize)
     fun applyLanguage(value: Language)
     fun applyGlass(value: Boolean)
+    fun applyAccent(value: AccentChoice) {}
     fun applyPersonalMeetingBot(value: Boolean) {}
     fun applyShowThreadRepliesInMain(value: Boolean) {}
     fun applyRouterThreads(value: Boolean) {}
 }
 
 /**
- * Theme, text size, language and the experimental glass: kept on this device and applied at once. The new value shows
+ * Theme, text size, language and the glass: kept on this device and applied at once. The new value shows
  * immediately; if applying it fails, the previous value comes back with a [SettingsNotice].
  */
 class LocalSettings(private val backend: LocalSettingsBackend) {
@@ -91,6 +95,10 @@ class LocalSettings(private val backend: LocalSettingsBackend) {
 
     fun setGlass(value: Boolean) = change(SettingsAction.GLASS, { it.glass == value }, { it.copy(glass = value) }) {
         backend.applyGlass(value)
+    }
+
+    fun setAccent(value: AccentChoice) = change(SettingsAction.ACCENT, { it.accent == value }, { it.copy(accent = value) }) {
+        backend.applyAccent(value)
     }
 
     fun setPersonalMeetingBot(value: Boolean) = change(
@@ -150,6 +158,7 @@ class AndroidLocalSettings(context: Context) : LocalSettingsBackend {
         TextSizeStore.get(app),
         readLanguage(),
         GlassStore.get(app),
+        AppAccent.get(app),
         PersonalMeetingBotStore.get(app),
         ThreadRepliesStore.get(app),
         RouterThreadsStore.get(app),
@@ -164,6 +173,11 @@ class AndroidLocalSettings(context: Context) : LocalSettingsBackend {
 
     override fun applyGlass(value: Boolean) {
         GlassStore.set(app, value)
+        OpenActivities.recreateAll()
+    }
+
+    override fun applyAccent(value: AccentChoice) {
+        AppAccent.set(app, value)
         OpenActivities.recreateAll()
     }
 
@@ -203,13 +217,16 @@ object TextSizeStore {
     }
 }
 
-/** The experimental glass, off until the member turns it on. [load] runs before the first screen binds. */
+/**
+ * The glass, on until the member asks for less transparency: every surface is then the solid one. [load] runs before
+ * the first screen binds.
+ */
 object GlassStore {
     private const val PREFS = "appearance"
     private const val KEY = "glass"
 
     fun get(context: Context): Boolean =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, true)
 
     fun set(context: Context, value: Boolean) {
         check(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

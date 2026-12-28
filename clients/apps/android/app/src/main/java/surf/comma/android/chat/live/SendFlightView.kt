@@ -235,7 +235,7 @@ internal class SendFlightView(context: Context, private val timeline: ChatTimeli
     private var stepPosted = false
     private val stepper = Runnable { stepPosted = false; step() }
 
-    private val surfacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.token_bg_brand_solid) }
+    private val surfacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.token_bubble_user) }
     private val tintPaint = Paint()
     private val inputFillPaint = Paint().apply { color = context.getColor(R.color.token_composer_bg) }
     /** Draws a row's own pixels added onto a layer that holds the source at the remaining weight. */

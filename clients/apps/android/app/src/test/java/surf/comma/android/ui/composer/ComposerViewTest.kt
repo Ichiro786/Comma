@@ -33,6 +33,8 @@ import surf.comma.android.R
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
 class ComposerViewTest {
+    @get:org.junit.Rule val solid = surf.comma.android.ui.widget.SolidSurfaces()
+
     @Test fun `a physical keyboard's Tab or Right Arrow goes to its hook while the field has focus`() = withComposer { _, _, composer ->
         var taken = 0
         composer.onAcceptSuggestionKey = { taken++; true }

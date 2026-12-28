@@ -452,7 +452,7 @@ internal class CreateKeyPage(ctx: SettingsContext, private val model: ApiKeysMod
 
     private fun pickDate() {
         val current = expiry ?: return
-        DatePickerDialog(activity, { _, year, month, day ->
+        DatePickerDialog(activity, R.style.Theme_Comma_Picker, { _, year, month, day ->
             expiry = Calendar.getInstance().apply { set(year, month, day, 23, 59, 59) }
             render()
         }, current.get(Calendar.YEAR), current.get(Calendar.MONTH), current.get(Calendar.DAY_OF_MONTH)).apply {

@@ -10,6 +10,7 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -52,6 +53,7 @@ import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignLabelColors
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
+import surf.comma.android.ui.theme.SurfaceSpec
 import surf.comma.android.ui.theme.DesignTypography.Level
 import surf.comma.android.ui.theme.edgedInDark
 import kotlin.math.abs
@@ -140,6 +142,17 @@ class TaskDock(private val shell: Shell, private val onState: (open: Boolean, ra
     /** Whether the app is on screen; the Task's conversation keeps its stream only while it is, like the router's. */
     private var foreground = true
     private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            // An open details card folds on its own; the sheet stays where it is.
+            if (details.open) return
+            slide.cancel()
+            progress = 1f - SurfaceSpec.backProgress(backEvent.progress) * (1f - SurfaceSpec.BACK_SCALE)
+        }
+
+        override fun handleOnBackCancelled() {
+            if (!details.open) slide.animateTo(1f)
+        }
+
         override fun handleOnBackPressed() {
             if (details.open) details.toggle(false) else minimize()
         }

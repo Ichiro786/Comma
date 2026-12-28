@@ -31,6 +31,8 @@ import surf.comma.android.settings.SettingsSection
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w390dp-h844dp-xxhdpi")
 class PluginDetailPageTest {
+    @get:org.junit.Rule val solid = surf.comma.android.ui.widget.SolidSurfaces()
+
     private val h = DesktopHarness()
     private val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
     private val activity = controller.get()

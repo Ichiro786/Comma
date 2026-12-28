@@ -38,7 +38,9 @@ import surf.comma.android.tasks.isEnded
 import surf.comma.android.ui.Background
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignTypography
-import surf.comma.android.ui.theme.edgedInDark
+import surf.comma.android.ui.kit.dpf
+import surf.comma.android.ui.theme.SurfaceSpec
+import surf.comma.android.ui.widget.solidSurface
 
 /** One laid-out row of the conversation's task panel. */
 class PreparedPanelRow(
@@ -332,12 +334,7 @@ class TaskConversationPanel(context: Context) {
         val gripHeight = theme.dpInt(GRIP_HEIGHT_DP)
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            val radius = context.resources.getDimension(R.dimen.radius_2xl)
-            background = GradientDrawable().apply {
-                setColor(theme.bgPrimary)
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-            }.edgedInDark(context)
-            clipToOutline = true
+            solidSurface(context.dpf(SurfaceSpec.SHEET_RADIUS_DP), bottomCorners = false)
         }
         val grip = FrameLayout(context).apply {
             val handle = View(context).apply {

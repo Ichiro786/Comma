@@ -3,11 +3,11 @@ package surf.comma.android.media.file
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import surf.comma.android.R
 import surf.comma.android.media.FileKinds
 import surf.comma.android.media.MediaAttachment
 import java.io.File
+import surf.comma.android.ui.widget.Notice
 
 /**
  * What a person can do with a downloaded attachment besides opening it: save a copy where they choose ([saveAs]) or
@@ -17,7 +17,7 @@ object AttachmentFileActions {
     /** Asks where to save a copy of [file] through the system's document picker, then writes it there. */
     fun saveAs(context: Context, file: File, attachment: MediaAttachment) {
         if (!MediaFileProvider.serves(context, file)) {
-            Toast.makeText(context, R.string.media_file_unavailable, Toast.LENGTH_SHORT).show()
+            Notice.show(context, R.string.media_file_unavailable)
             return
         }
         context.startActivity(SaveAttachmentActivity.intent(context, file, attachment.displayName,
@@ -27,7 +27,7 @@ object AttachmentFileActions {
     /** Opens the system's share sheet with [file], read-only. */
     fun share(context: Context, file: File, attachment: MediaAttachment) {
         val uri = MediaFileProvider.uri(context, file) ?: run {
-            Toast.makeText(context, R.string.media_file_unavailable, Toast.LENGTH_SHORT).show()
+            Notice.show(context, R.string.media_file_unavailable)
             return
         }
         val send = Intent(Intent.ACTION_SEND).setType(FileKinds.openType(attachment.fileName, attachment.mimeType))
@@ -35,7 +35,7 @@ object AttachmentFileActions {
         try {
             context.startActivity(Intent.createChooser(send, attachment.displayName))
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, R.string.media_file_no_app, Toast.LENGTH_SHORT).show()
+            Notice.show(context, R.string.media_file_no_app)
         }
     }
 }

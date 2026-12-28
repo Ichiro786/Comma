@@ -588,7 +588,7 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
             bubblePaint.color = when {
                 replyError -> color(R.color.chat_error_card_bg)
                 item.message.role == ChatRole.USER ->
-                    PlatformBubble.colors(item.message.platformSource, darkTheme())?.fill ?: color(R.color.token_bg_brand_solid)
+                    PlatformBubble.colors(item.message.platformSource, darkTheme())?.fill ?: color(R.color.token_bubble_user)
                 item.message.role == ChatRole.SYSTEM -> color(R.color.token_bg_tertiary)
                 else -> color(R.color.token_markdown_bg_message)
             }

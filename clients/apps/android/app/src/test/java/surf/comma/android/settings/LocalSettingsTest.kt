@@ -78,12 +78,11 @@ class LocalSettingsTest {
         assertEquals(3, backend.applied.size)
     }
 
-    @Test fun glassIsOffUntilChosenAndSurvivesARestart() {
+    @Test fun glassIsOnUntilTurnedOffAndThatSurvivesARestart() {
         val android = AndroidLocalSettings(app)
-        assertEquals(false, android.read().glass)
-        GlassStore.set(app, true)
         assertEquals(true, android.read().glass)
         GlassStore.set(app, false)
+        assertEquals(false, AndroidLocalSettings(app).read().glass)
     }
 
     @Test fun aChangeThatCannotBeAppliedRevertsAndSaysSo() = runBlocking {

@@ -48,6 +48,8 @@ import surf.comma.android.tasks.ui.TaskRefDirectory
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class InlineTaskTitleTest {
+    @get:org.junit.Rule val solid = surf.comma.android.ui.widget.SolidSurfaces()
+
     /** The core's task topics: `taskSummaries` knows what the test puts in [summaries]; `chatView` shows [chat]. */
     private class TaskCore(private val chat: JSONObject? = null) : CoreApi {
         val summaries = MutableStateFlow<Map<String, JSONObject>>(emptyMap())

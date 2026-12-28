@@ -621,4 +621,26 @@
     <string name="ds_models_favourite_remove">取消收藏 %1$s</string>
     <string name="ds_models_manage">管理模型账号</string>
     <string name="ds_models_none_found">没有匹配的模型</string>
+    <string name="ds_google">Google 和 Antigravity</string>
+    <string name="ds_google_detail">Gemini 账号，以及电脑上的 Antigravity</string>
+    <string name="ds_google_gemini">Gemini 账号</string>
+    <string name="ds_google_gemini_footer">可以添加多个密钥，各自命名。打开一个，就能把它用于主聊天或新任务。</string>
+    <string name="ds_google_none">还没有 Gemini 账号</string>
+    <string name="ds_google_add">添加 Gemini 账号</string>
+    <string name="ds_google_get_key">到 Google AI Studio 获取密钥</string>
+    <string name="ds_google_antigravity">Antigravity 订阅</string>
+    <string name="ds_google_antigravity_footer">Google 只允许 Antigravity 订阅在它自己的应用和命令行工具里使用，所以不能在这里登录。每台电脑使用在那里登录的账号，在那台电脑上开始的任务可以使用它。</string>
+    <string name="ds_google_offline">离线</string>
+    <string name="ds_google_checking">正在检查…</string>
+    <string name="ds_google_ready">可用</string>
+    <string name="ds_google_missing">未登录</string>
+    <string name="ds_google_failed">无法检查</string>
+    <string name="ds_google_no_computers">没有已连接的电脑</string>
+    <string name="ds_google_check_computers">重新检查</string>
+    <string name="ds_google_set_up">设置 Antigravity CLI</string>
+    <string name="ds_models_not_used">未使用</string>
+    <string name="ds_models_for_footer">在这里选择付费 API 账号，即表示允许它产生费用。</string>
+    <plurals name="ds_google_models">
+        <item quantity="other">%d 个模型</item>
+    </plurals>
 </resources>

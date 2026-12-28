@@ -65,6 +65,8 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [35], qualifiers = "en-w390dp-h844dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PersonalMeetingsPagesTest {
+    @get:org.junit.Rule val solid = surf.comma.android.ui.widget.SolidSurfaces()
+
     private val h = DesktopHarness()
     private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get().apply { setTheme(R.style.Theme_Chat) }
     private val frame = FrameLayout(activity).also(activity::setContentView)

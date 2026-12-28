@@ -3,7 +3,6 @@ package surf.comma.android.settings
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -15,6 +14,7 @@ import surf.comma.android.chat.live.ChatRoute
 import surf.comma.android.chat.live.routeFor
 import surf.comma.android.settings.desktop.ModelsPage
 import surf.comma.android.settings.devices.DeviceSetupOffer
+import surf.comma.android.ui.widget.Notice
 
 /**
  * The settings pages on their own, for the ways in from outside the tabs: setting up a Comma device a
@@ -30,7 +30,7 @@ internal class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
-        settings = SettingsHost(this, embedded = false, toast = { text, _ -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show() }) {
+        settings = SettingsHost(this, embedded = false, toast = { text, _ -> Notice.show(this, text) }) {
             leave()
         }
         setContentView(settings.host)

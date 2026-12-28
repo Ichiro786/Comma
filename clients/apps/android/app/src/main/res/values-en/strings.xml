@@ -81,4 +81,18 @@
     <string name="reaction_remove">Remove reaction</string>
     <string name="emoji_title">Emoji</string>
     <string name="emoji_search">Search emoji</string>
+    <string name="emoji_reacting_to">Reacting to: %1$s</string>
+    <string name="emoji_none">No emoji found</string>
+    <string name="emoji_tones">Skin tones</string>
+    <string name="emoji_tone">Skin tone %1$d</string>
+    <string name="emoji_group_recent">Often used</string>
+    <string name="emoji_group_faces">Smileys and emotion</string>
+    <string name="emoji_group_people">People and body</string>
+    <string name="emoji_group_nature">Animals and nature</string>
+    <string name="emoji_group_food">Food and drink</string>
+    <string name="emoji_group_travel">Travel and places</string>
+    <string name="emoji_group_activities">Activities</string>
+    <string name="emoji_group_objects">Objects</string>
+    <string name="emoji_group_symbols">Symbols</string>
+    <string name="emoji_group_flags">Flags</string>
 </resources>

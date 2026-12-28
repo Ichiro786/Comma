@@ -46,9 +46,9 @@
     <string name="settings_font_size_large">大</string>
     <string name="settings_share_location">分享位置</string>
     <string name="settings_share_location_detail">发消息时附上这台手机的位置，方便 Comma 推荐附近的东西</string>
-    <string name="settings_glass">玻璃材质（实验性）</string>
+    <string name="settings_glass">玻璃材质</string>
     <string name="settings_glass_on">开</string>
-    <string name="settings_glass_off">关</string>
+    <string name="settings_glass_off">关（降低透明度）</string>
     <string name="settings_error_local">无法保存这项设置，请重试。</string>
 
     <string name="settings_account">账号</string>
@@ -119,4 +119,27 @@
     <string name="settings_delete_account_continue">继续</string>
     <string name="settings_delete_account_type_email">账号邮箱</string>
     <string name="settings_delete_account_type_email_message">请输入你的账号邮箱以确认：%1$s</string>
+    <string name="settings_section_appearance">外观</string>
+    <string name="colors_title">颜色</string>
+    <string name="colors_comma">Comma 蓝</string>
+    <string name="colors_from_device">跟随设备</string>
+    <string name="colors_picked">自选</string>
+    <string name="colors_device">使用设备颜色</string>
+    <string name="colors_device_detail">从壁纸取色，换壁纸时一起变。深色背景仍是纯黑。</string>
+    <string name="colors_accent">强调色</string>
+    <string name="colors_accent_detail">用在按钮、开关、链接、选中项和你的消息上。</string>
+    <string name="colors_adjusted">已调整深浅，保证上面的字看得清。</string>
+    <string name="colors_bubble">消息气泡</string>
+    <string name="colors_bubble_follow">我的消息跟随强调色</string>
+    <string name="colors_agent">Comma 的消息也带一点颜色</string>
+    <string name="colors_hue">色相</string>
+    <string name="colors_shade">深浅</string>
+    <string name="colors_swatch">颜色 %1$d</string>
+    <string name="colors_off">关</string>
+    <string name="colors_apply">应用</string>
+    <string name="colors_reset">重置</string>
+    <string name="colors_preview_agent">明天上午有雨，要我把跑步改到下午吗？</string>
+    <string name="colors_preview_mine">好，改到四点</string>
+    <string name="colors_preview_link">查看日程</string>
+    <string name="colors_preview_button">确认</string>
 </resources>

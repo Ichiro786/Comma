@@ -9,4 +9,5 @@
     <item name="share_image_preview" type="id" />
     <item name="share_image_save" type="id" />
     <item name="share_image_share" type="id" />
+    <item name="notice" type="id" />
 </resources>

@@ -81,6 +81,11 @@
     <color name="token_sidebar_item">#17181A</color>
     <color name="token_sidebar_icon">#B6B8BB</color>
     <color name="token_cancelled">#F04438</color>
+    <color name="token_surface_edge_top">#66FFFFFF</color>
+    <color name="token_surface_edge_side">#1FFFFFFF</color>
+    <color name="token_surface_edge_bottom">#33FFFFFF</color>
+    <color name="token_surface_glow">#1FFFFFFF</color>
+    <color name="token_surface_solid">#000000</color>
     <color name="token_surface_ink">#0FF6F6F6</color>
 
     <!-- The Inbox's rows, as the desktop draws them in the dark. -->
@@ -100,4 +105,8 @@
     <!-- An unread Inbox row's ground: the desktop's bg-tertiary in light, bg-secondary in dark. -->
     <color name="token_inbox_unread_bg">#101113</color>
     <color name="token_text_warning_primary">#FDB022</color>
+
+    <!-- The member's own messages: the accent, until they pick another colour, and the words on it. -->
+    <color name="token_bubble_user">@color/token_bg_brand_solid</color>
+    <color name="token_bubble_user_text">#FFFFFF</color>
 </resources>

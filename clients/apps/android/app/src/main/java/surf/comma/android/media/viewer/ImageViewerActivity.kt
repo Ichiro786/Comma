@@ -20,7 +20,6 @@ import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -49,6 +48,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
+import surf.comma.android.ui.widget.Notice
 
 /**
  * Full-screen pictures and videos: pinch or double-tap to zoom, drag a zoomed picture, swipe between
@@ -939,8 +939,8 @@ class ImageViewerActivity : ComponentActivity() {
                 saving = false
                 save.isEnabled = true
             }
-            Toast.makeText(this@ImageViewerActivity,
-                if (saved) R.string.media_viewer_saved else R.string.media_viewer_save_failed, Toast.LENGTH_SHORT).show()
+            Notice.show(this@ImageViewerActivity,
+                if (saved) R.string.media_viewer_saved else R.string.media_viewer_save_failed)
         }
     }
 

@@ -81,4 +81,18 @@
     <string name="reaction_remove">取消回应</string>
     <string name="emoji_title">表情</string>
     <string name="emoji_search">搜索表情</string>
+    <string name="emoji_reacting_to">回应：%1$s</string>
+    <string name="emoji_none">没有找到表情</string>
+    <string name="emoji_tones">肤色</string>
+    <string name="emoji_tone">肤色 %1$d</string>
+    <string name="emoji_group_recent">常用</string>
+    <string name="emoji_group_faces">表情与情感</string>
+    <string name="emoji_group_people">人物与身体</string>
+    <string name="emoji_group_nature">动物与自然</string>
+    <string name="emoji_group_food">食物与饮料</string>
+    <string name="emoji_group_travel">旅行与地点</string>
+    <string name="emoji_group_activities">活动</string>
+    <string name="emoji_group_objects">物品</string>
+    <string name="emoji_group_symbols">符号</string>
+    <string name="emoji_group_flags">旗帜</string>
 </resources>

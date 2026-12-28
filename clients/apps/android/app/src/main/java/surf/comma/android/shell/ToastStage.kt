@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import surf.comma.android.R
 import surf.comma.android.ui.kit.dp
+import surf.comma.android.ui.kit.dpf
 import surf.comma.android.ui.kit.glass
 import surf.comma.android.ui.kit.label
 import surf.comma.android.ui.kit.tactile
@@ -24,6 +25,8 @@ import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.SurfaceSpec
+import surf.comma.android.ui.widget.SurfaceLight
 import surf.comma.android.workspace.WorkspaceStore
 
 /**
@@ -41,6 +44,7 @@ class ToastStage(private val activity: ComponentActivity, private val store: Wor
         minimumHeight = activity.dp(44)
         setPadding(activity.dp(14), 0, activity.dp(4), 0)
         glass()
+        foreground = SurfaceLight(activity, activity.dpf(22f))
         visibility = INVISIBLE
     }
     private val icon = ImageView(activity)
@@ -51,7 +55,9 @@ class ToastStage(private val activity: ComponentActivity, private val store: Wor
         setPadding(activity.dp(12), 0, activity.dp(12), 0)
         tactile(0.92f)
     }
-    private val drop = DesignSpring(card, DynamicAnimation.TRANSLATION_Y, DesignMotion.springSpatial)
+    private val drop = DesignSpring(card, DynamicAnimation.TRANSLATION_Y, SurfaceSpec.openAlong)
+    private val settleX = DesignSpring(card, DynamicAnimation.SCALE_X, SurfaceSpec.openAcross)
+    private val settleY = DesignSpring(card, DynamicAnimation.SCALE_Y, SurfaceSpec.openAlong)
     private var shown: WorkspaceStore.Toast? = null
     private var timer: Job? = null
     private var downY = 0f
@@ -69,14 +75,30 @@ class ToastStage(private val activity: ComponentActivity, private val store: Wor
         card.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { downY = event.rawY; timer?.cancel(); drop.cancel() }
-                MotionEvent.ACTION_MOVE -> card.translationY = rest() + minOf(0f, event.rawY - downY) + maxOf(0f, event.rawY - downY) * 0.2f
+                MotionEvent.ACTION_MOVE -> {
+                    val pulled = event.rawY - downY
+                    val density = resources.displayMetrics.density
+                    // Up, it goes with the finger; down, it gives a little and stretches.
+                    card.translationY = rest() + minOf(0f, pulled) + SurfaceSpec.pull(maxOf(0f, pulled), density)
+                    stretch(SurfaceSpec.stretch(maxOf(0f, pulled), density))
+                }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    settleY.animateTo(1f)
+                    settleX.animateTo(1f)
                     if (event.rawY - downY < -activity.dp(20)) leave() else { drop.animateTo(rest()); schedule() }
                 }
             }
             true
         }
         activity.lifecycleScope.launch { store.toast.collect(::present) }
+    }
+
+    private fun stretch(share: Float) {
+        settleX.cancel()
+        settleY.cancel()
+        card.pivotY = 0f
+        card.scaleY = 1f + share * 2
+        card.scaleX = 1f - share * SurfaceSpec.SQUEEZE_SHARE
     }
 
     /** Where the card rests: under the status bar. */
@@ -102,7 +124,11 @@ class ToastStage(private val activity: ComponentActivity, private val store: Wor
         if (!replacing) {
             card.translationY = -activity.dp(80).toFloat()
             card.alpha = 0f
+            card.scaleX = SurfaceSpec.ENTER_SCALE
+            card.scaleY = SurfaceSpec.ENTER_SCALE
         }
+        settleX.animateTo(1f)
+        settleY.animateTo(1f)
         card.animate().alpha(1f).setDuration(DesignMotion.durationMillis(DesignMotion.dialogEnter)).start()
         post { drop.animateTo(rest()) }
         announceForAccessibility(toast.message)

@@ -21,7 +21,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.window.OnBackInvokedCallback
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.annotation.ColorRes
 import androidx.core.graphics.withTranslation
@@ -2195,7 +2196,11 @@ internal class GlassBackdrop(
  * and the back gesture closes it first.
  */
 internal class GlassMenuLayer private constructor(private val root: ViewGroup) : FrameLayout(root.context) {
-    private val back = OnBackInvokedCallback { dismiss() }
+    private val back = object : OnBackAnimationCallback {
+        override fun onBackProgressed(backEvent: BackEvent) { motion?.backProgressed(backEvent.progress, backEvent.swipeEdge) }
+        override fun onBackCancelled() { motion?.backCancelled() }
+        override fun onBackInvoked() = dismiss()
+    }
     private var dispatcher: OnBackInvokedDispatcher? = null
 
     init {
@@ -2206,6 +2211,9 @@ internal class GlassMenuLayer private constructor(private val root: ViewGroup) :
 
     /** Takes the menu back into its control when it closes, in place of it just going. */
     var morph: GlassMenuMorph? = null
+
+    /** Moves a menu that has no control to go back into. */
+    var motion: SurfaceMotion? = null
 
     private var closing = false
 
@@ -2227,11 +2235,12 @@ internal class GlassMenuLayer private constructor(private val root: ViewGroup) :
         dispatcher?.unregisterOnBackInvokedCallback(back)
         dispatcher = null
         val shape = morph
-        if (shape == null) {
-            root.removeView(this)
-        } else {
-            closing = true
-            shape.close { root.removeView(this) }
+        val card = motion
+        closing = shape != null || card != null
+        when {
+            shape != null -> shape.close { root.removeView(this) }
+            card != null -> card.close { root.removeView(this) }
+            else -> root.removeView(this)
         }
     }
 
@@ -2240,6 +2249,7 @@ internal class GlassMenuLayer private constructor(private val root: ViewGroup) :
         dispatcher = null
         closing = true
         morph?.cancelAndRestore()
+        motion?.cancel()
         root.removeView(this)
     }
 

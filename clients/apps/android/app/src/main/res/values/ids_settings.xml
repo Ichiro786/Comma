@@ -46,4 +46,11 @@
     <item name="meetings_join_paste" type="id" />
     <item name="meetings_join_title" type="id" />
     <item name="meetings_join" type="id" />
+    <item name="settings_colors" type="id" />
+    <item name="colors_preview" type="id" />
+    <item name="colors_device" type="id" />
+    <item name="colors_bubble_follow" type="id" />
+    <item name="colors_agent" type="id" />
+    <item name="colors_apply" type="id" />
+    <item name="colors_reset" type="id" />
 </resources>
