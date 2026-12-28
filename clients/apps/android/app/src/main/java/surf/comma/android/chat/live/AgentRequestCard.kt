@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -38,6 +39,9 @@ import surf.comma.android.settings.dp
 import surf.comma.android.settings.filledButton
 import surf.comma.android.settings.roundRect
 import surf.comma.android.settings.text
+import surf.comma.android.ui.widget.AgentCardSurface
+import surf.comma.android.ui.widget.CardStretch
+import surf.comma.android.ui.widget.comeIn
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.theme.DesignTypography.Level
 import kotlin.math.max
@@ -315,8 +319,12 @@ internal class AgentRequestStrings(private val context: Context) {
         request.phone != null -> context.getString(
             if (request.phone.simulator) R.string.chat_request_simulator_body else R.string.chat_request_phone_body)
         request.browser != null -> context.getString(R.string.chat_request_browser_body)
-        request.reason.length > BODY_CHARS -> request.reason.take(BODY_CHARS).trimEnd() + "…"
-        else -> request.reason
+        else -> listOfNotNull(
+            if (request.reason.length > BODY_CHARS) request.reason.take(BODY_CHARS).trimEnd() + "…" else request.reason.ifBlank { null },
+            // A sign-in ends at its deadline, so the card says when.
+            request.expiresAt?.takeIf { request.isAccount }?.let { context.getString(R.string.chat_request_until,
+                DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME)) },
+        ).joinToString("\n")
     }
 
     fun title(request: AgentRequest): String =
@@ -457,10 +465,10 @@ internal class AgentRequestCardView(
     private val title = text(style.prompt, style.textPrimary)
     private val reason = text(style.description, style.textSecondary)
     private val note = text(style.note, style.textSecondary).apply { setPadding(style.noteSide, 0, style.noteSide, 0) }
-    val decline = context.filledButton(strings.decline, R.color.token_bg_quaternary, R.color.token_text_primary)
-    val authorize = context.filledButton(strings.authorize, R.color.token_bg_brand_solid, null)
+    val decline = context.filledButton(strings.decline, R.color.token_bg_quaternary, R.color.token_text_primary, pill = true)
+    val authorize = context.filledButton(strings.authorize, R.color.token_bg_brand_solid, null, pill = true)
     /** A location request's "only this time"; its main button always shares. */
-    val shareOnce = context.filledButton(strings.shareOnce, R.color.token_bg_quaternary, R.color.token_text_primary)
+    val shareOnce = context.filledButton(strings.shareOnce, R.color.token_bg_quaternary, R.color.token_text_primary, pill = true)
     private val declineFill = decline.background
     private val head = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -482,11 +490,7 @@ internal class AgentRequestCardView(
     }
     private val form = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply {
-            cornerRadius = style.cardRadius
-            setColor(style.cardFill)
-            setStroke(style.hairline, style.border)
-        }
+        AgentCardSurface.on(this)
         addView(head)
         addView(note, matchWidth().apply { topMargin = style.noteTop })
         addView(footer)
@@ -503,7 +507,7 @@ internal class AgentRequestCardView(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.TOP
         setPadding(style.receiptPadStart, style.receiptPadV, style.receiptPadEnd, style.receiptPadV)
-        background = style.rowBackground(style.cardFill, style.receiptRadius, style.borderSecondary)
+        AgentCardSurface.on(this)
         addView(receiptIcon, LinearLayout.LayoutParams(style.receiptIcon, style.receiptIcon))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -513,6 +517,8 @@ internal class AgentRequestCardView(
     }
 
     private var item: PreparedChatMessage? = null
+    /** It closes into its receipt, and makes room for a line more, on the surfaces' spring. */
+    private val stretch = CardStretch(this)
     private var request: AgentRequest? = null
     private var declining = false
     private var declineFailed = false
@@ -642,6 +648,7 @@ internal class AgentRequestCardView(
     }
 
     fun bind(item: PreparedChatMessage) {
+        if (this.item?.message?.id != item.message.id) stretch.reset()
         this.item = item
         show(decodeAgentRequest(item.message.cardPayload))
         requestLayout()
@@ -717,7 +724,10 @@ internal class AgentRequestCardView(
             opened -> strings.waiting
             else -> null
         }
+        // What did not go is told in the colour of an error; what is only waited for is not.
+        val failed = actionNote != null || declineFailed || fillFailed || installFailed || (locationNote != null && !locating && !answering)
         note.text = status.orEmpty()
+        note.setTextColor(if (failed) style.errorText else style.textSecondary)
         note.isVisible = status != null
         // The deadline closes the card into its receipt.
         current.expiresAt?.let { clock.postDelayed(tick, it - at) }
@@ -791,8 +801,11 @@ internal class AgentRequestCardView(
         })
         receiptGlyph.setColorFilter(if (connected) style.onBrand else style.textTertiary)
         receipt.contentDescription = "${receiptTitle.text}\n${receiptOutcome.text}"
-        // The deadline passed on screen: the open card closes into its receipt.
-        if (wasOpen) requestLayout()
+        // It ended on screen: the open card closes into its receipt.
+        if (wasOpen) {
+            receipt.comeIn()
+            requestLayout()
+        }
     }
 
     /** The receipt's line when the card is closed, or null while it is open; for tests. */
@@ -825,19 +838,20 @@ internal class AgentRequestCardView(
         val top = current?.topMarginPx ?: 0
         val content = shown()
         if (content == null) {
+            stretch.reset()
             setMeasuredDimension(width, top)
             return
         }
         content.measure(MeasureSpec.makeMeasureSpec((width - side * 2).coerceAtLeast(0), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        setMeasuredDimension(width, top + content.measuredHeight)
+        setMeasuredDimension(width, top + stretch.follow(content.measuredHeight))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val content = shown() ?: return
         val left = item?.sideMarginPx ?: 0
         val top = item?.topMarginPx ?: 0
-        content.layout(left, top, left + content.measuredWidth, top + content.measuredHeight)
+        content.layout(left, top, left + content.measuredWidth, top + stretch.height)
     }
 
     private fun shown(): View? = when {

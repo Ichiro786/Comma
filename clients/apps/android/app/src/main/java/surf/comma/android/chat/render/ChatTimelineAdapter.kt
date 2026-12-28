@@ -32,8 +32,8 @@ class ChatTimelineAdapter :
     internal var requestHost: AgentRequestCardHost? = null
     /** What a suggested-reply chip does on this page. */
     internal var onSuggestion: ((surf.comma.android.chat.live.ChatSuggestion) -> Unit)? = null
-    /** What a generated UI card does on this page. */
-    internal var onOpenDynamicUi: ((surf.comma.android.dynamicui.DynamicUiTarget) -> Unit)? = null
+    /** The agent's widgets on this page. */
+    internal var widgets: surf.comma.android.dynamicui.DynamicUiCards? = null
     /** What a folded thread's bar does: opens that thread, by its root message. */
     internal var onOpenThread: ((String) -> Unit)? = null
     /** What a media tile does when it opens: the page's viewer over all its media. */
@@ -78,7 +78,7 @@ class ChatTimelineAdapter :
             if (view is QuestionCardView) view.hostOf = { questionHost }
             if (view is AgentRequestCardView) view.hostOf = { requestHost }
             if (view is surf.comma.android.chat.live.ChatSuggestionsRow) view.hostOf = { onSuggestion }
-            if (view is surf.comma.android.dynamicui.DynamicUiChatRow) view.hostOf = { onOpenDynamicUi }
+            if (view is surf.comma.android.dynamicui.DynamicUiChatRow) view.hostOf = { widgets }
             if (view is surf.comma.android.chat.live.ThreadReplyRow) view.hostOf = { onOpenThread }
             cardViews[view] = renderer
             CardHolder(view, renderer)

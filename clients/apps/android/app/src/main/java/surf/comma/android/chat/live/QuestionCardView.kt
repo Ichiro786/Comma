@@ -61,6 +61,9 @@ import surf.comma.android.conversation.QuestionStatus
 import surf.comma.android.media.MediaGraph
 import surf.comma.android.media.ViewerImage
 import surf.comma.android.settings.filledButton
+import surf.comma.android.ui.widget.AgentCardSurface
+import surf.comma.android.ui.widget.CardStretch
+import surf.comma.android.ui.widget.comeIn
 import surf.comma.android.ui.composer.ComposerModel
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignTypography
@@ -162,7 +165,6 @@ internal class QuestionCardStyle(private val context: Context) {
 
     /** Drawn lines are one physical pixel (DESIGN §4). */
     val hairline = 1
-    val cardRadius = dp(20f).toFloat()
     val headPad = dp(16f)
     val headGap = dp(2f)
     val listTop = dp(12f)
@@ -200,7 +202,6 @@ internal class QuestionCardStyle(private val context: Context) {
     val footInset = dp(8f)
     val buttonH = dp(48f)
     val buttonGap = dp(8f)
-    val receiptRadius = dp(16f).toFloat()
     val receiptPadV = dp(12f)
     val receiptPadStart = dp(12f)
     val receiptPadEnd = dp(16f)
@@ -211,7 +212,6 @@ internal class QuestionCardStyle(private val context: Context) {
 
     val cardFill = context.getColor(R.color.token_bg_secondary)
     val border = context.getColor(R.color.token_border_primary)
-    val borderSecondary = context.getColor(R.color.token_border_secondary)
     /** A picked row turns gray; only its radio or box carries the brand colour. */
     val picked = context.getColor(R.color.token_bg_quaternary)
     val ring = context.getColor(R.color.token_fg_quaternary)
@@ -453,15 +453,11 @@ internal class QuestionCardView(context: Context) : FrameLayout(context) {
         })
     }
     private val note = text(style.note, style.textSecondary).apply { setPadding(style.noteSide, 0, style.noteSide, 0) }
-    val skip = context.filledButton(strings.skip, R.color.token_bg_quaternary, R.color.token_text_primary)
-    val send = context.filledButton(strings.send, R.color.token_bg_brand_solid, null)
+    val skip = context.filledButton(strings.skip, R.color.token_bg_quaternary, R.color.token_text_primary, pill = true)
+    val send = context.filledButton(strings.send, R.color.token_bg_brand_solid, null, pill = true)
     private val form = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply {
-            cornerRadius = style.cardRadius
-            setColor(style.cardFill)
-            setStroke(style.hairline, style.border)
-        }
+        AgentCardSurface.on(this)
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(style.headPad, style.headPad, style.headPad, 0)
@@ -500,7 +496,7 @@ internal class QuestionCardView(context: Context) : FrameLayout(context) {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.TOP
         setPadding(style.receiptPadStart, style.receiptPadV, style.receiptPadEnd, style.receiptPadV)
-        background = style.rowBackground(style.cardFill, style.receiptRadius, style.borderSecondary)
+        AgentCardSurface.on(this)
         addView(receiptIcon, LinearLayout.LayoutParams(style.receiptIcon, style.receiptIcon))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -512,6 +508,8 @@ internal class QuestionCardView(context: Context) : FrameLayout(context) {
     }
 
     private var item: PreparedChatMessage? = null
+    /** It closes into its receipt, and makes room for a line more, on the surfaces' spring. */
+    private val stretch = CardStretch(this)
     private var payload: QuestionCardPayload? = null
     private var shownForm: QuestionForm? = null
     /** Set while the card writes the field itself, so its listeners do not take it for typing. */
@@ -570,6 +568,7 @@ internal class QuestionCardView(context: Context) : FrameLayout(context) {
     }
 
     fun bind(item: PreparedChatMessage) {
+        if (this.item?.message?.id != item.message.id) stretch.reset()
         this.item = item
         show(QuestionCardPayload.decode(item.message.cardPayload))
         requestLayout()
@@ -687,6 +686,8 @@ internal class QuestionCardView(context: Context) : FrameLayout(context) {
     }
 
     private fun showReceipt(question: AgentQuestion) {
+        // Answered on screen: the open card closes into its receipt.
+        if (form.isVisible) receipt.comeIn()
         form.visibility = GONE
         receipt.visibility = VISIBLE
         receiptPrompt.text = question.prompt
@@ -774,19 +775,20 @@ internal class QuestionCardView(context: Context) : FrameLayout(context) {
         val top = current?.topMarginPx ?: 0
         val content = shown()
         if (content == null) {
+            stretch.reset()
             setMeasuredDimension(width, top)
             return
         }
         content.measure(MeasureSpec.makeMeasureSpec((width - side * 2).coerceAtLeast(0), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        setMeasuredDimension(width, top + content.measuredHeight)
+        setMeasuredDimension(width, top + stretch.follow(content.measuredHeight))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val content = shown() ?: return
         val left = item?.sideMarginPx ?: 0
         val top = item?.topMarginPx ?: 0
-        content.layout(left, top, left + content.measuredWidth, top + content.measuredHeight)
+        content.layout(left, top, left + content.measuredWidth, top + stretch.height)
     }
 
     private fun shown(): View? = when {

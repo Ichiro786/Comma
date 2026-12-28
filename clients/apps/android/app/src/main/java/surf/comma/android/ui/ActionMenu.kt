@@ -57,8 +57,11 @@ class ActionMenu(private val context: Context) {
 
     val isEmpty: Boolean get() = entries.none { it is Item }
 
-    /** Opens under [anchor] (or over it when there is no room below), aligned to its trailing edge. */
-    fun show(anchor: View, haptic: Boolean = false) {
+    /**
+     * Opens under [anchor] (or over it when there is no room below), aligned to its trailing edge; [at], a point in the
+     * window, opens it by the finger instead, for something much larger than its menu.
+     */
+    fun show(anchor: View, haptic: Boolean = false, at: android.graphics.PointF? = null) {
         if (isEmpty) return
         if (haptic) anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val width = context.dp(WIDTH_DP)
@@ -85,21 +88,24 @@ class ActionMenu(private val context: Context) {
         val card = list.measuredHeight
         val screen = Rect().also { anchor.getWindowVisibleDisplayFrame(it) }
         val location = IntArray(2).also(anchor::getLocationInWindow)
-        val gap = context.dp(4)
+        val anchorWidth = if (at == null) anchor.width else 0
+        val anchorHeight = if (at == null) anchor.height else 0
+        at?.let { location[0] = it.x.toInt() + width * 2 / 3; location[1] = it.y.toInt() }
+        val gap = context.dp(if (at == null) 4 else 14)
         val edge = context.dp(12)
         // A small glass control turns into its menu, so the card opens over it, not beside it. A press may still be bouncing.
-        val morphs = LiquidGlass.enabled && anchor.width <= width && anchor.height <= context.dp(MORPH_ANCHOR_DP)
+        val morphs = at == null && LiquidGlass.enabled && anchor.width <= width && anchor.height <= context.dp(MORPH_ANCHOR_DP)
         val restX = location[0] + anchor.width * anchor.scaleX / 2f - anchor.width / 2f
         val restY = location[1] + anchor.height * anchor.scaleY / 2f - anchor.height / 2f
         val rest = RectF(restX, restY, restX + anchor.width, restY + anchor.height)
         // The card's own place: under the anchor's trailing edge, or over the anchor when there is no room below.
-        val below = (if (morphs) rest.top.toInt() + card else location[1] + anchor.height + gap + card) + edge <= screen.bottom
+        val below = (if (morphs) rest.top.toInt() + card else location[1] + anchorHeight + gap + card) + edge <= screen.bottom
         val clampX = { x: Int -> x.coerceIn(screen.left + edge, maxOf(screen.left + edge, screen.right - width - edge)) }
-        val cardX = clampX(if (morphs) rest.centerX().toInt() - width / 2 else location[0] + anchor.width - width)
+        val cardX = clampX(if (morphs) rest.centerX().toInt() - width / 2 else location[0] + anchorWidth - width)
         val cardY = when {
             morphs && below -> rest.top.toInt()
             morphs -> rest.bottom.toInt() - card
-            below -> location[1] + anchor.height + gap
+            below -> location[1] + anchorHeight + gap
             else -> location[1] - gap - card
         }.coerceAtLeast(screen.top + edge)
         val placed = RectF(cardX.toFloat(), cardY.toFloat(), (cardX + width).toFloat(), (cardY + card).toFloat())
@@ -108,7 +114,7 @@ class ActionMenu(private val context: Context) {
         val layer = surface.layer
         if (layer == null || !morphs) {
             // Out of the middle of what was pressed, along the way it opens.
-            surface.open(location[0] + anchor.width / 2f, if (below) placed.top else placed.bottom)
+            surface.open(at?.x ?: (location[0] + anchor.width / 2f), if (below) placed.top else placed.bottom)
             return
         }
         val radius = context.dp(MORPH_RADIUS_DP).toFloat()

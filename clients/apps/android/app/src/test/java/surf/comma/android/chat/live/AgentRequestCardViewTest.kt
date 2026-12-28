@@ -114,6 +114,29 @@ class AgentRequestCardViewTest {
         assertEquals(input, AgentRequestInput.parse(input.json()))
     }
 
+    @Test fun `a sign-in says when it ends, and what did not go is told as an error`() = withCard { card, host ->
+        fun texts(view: android.view.View): List<android.widget.TextView> = when (view) {
+            is android.widget.TextView -> listOf(view)
+            is android.view.ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        card.show(request(expiresAt = now + 90_000))
+        val until = card.context.getString(surf.comma.android.R.string.chat_request_until, android.text.format.DateUtils.formatDateTime(
+            card.context, now + 90_000, android.text.format.DateUtils.FORMAT_SHOW_TIME))
+        assertTrue(texts(card).any { it.text.endsWith("\n$until") })
+        card.show(request(expiresAt = null))
+        assertFalse(texts(card).any { it.text.contains(until) })
+        host!!.takes = false
+        card.decline.performClick()
+        val note = texts(card).single { it.text.toString() == card.noteShown?.toString() }
+        assertEquals(card.context.getColor(surf.comma.android.R.color.token_text_error_primary), note.currentTextColor)
+        // Waiting for the browser is no error.
+        card.show(request(expiresAt = null).copy(id = "cap-2"))
+        card.authorize.performClick()
+        assertEquals(card.context.getColor(surf.comma.android.R.color.token_text_secondary),
+            texts(card).single { it.text.toString() == card.noteShown?.toString() }.currentTextColor)
+    }
+
     @Test fun `a secret named for a service with a logo shows that logo, not the plain mark`() {
         fun secret(alias: String) = request().copy(provider = "secret", alias = alias)
         assertEquals("didi", markKey(secret("didi")))

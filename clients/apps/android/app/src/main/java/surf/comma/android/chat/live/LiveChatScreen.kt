@@ -967,6 +967,7 @@ class LiveChatScreen(
     private fun replyTo(item: PreparedChatMessage) {
         val conversation = repository.state.value.conversationId ?: return
         val words = surf.comma.android.chat.render.SelectableText.build(item.contents).toString()
+            .ifBlank { item.message.text.takeIf { ReplySwipe.card(item) }.orEmpty() }
         if (words.isBlank()) return
         replies[conversation] = QuotedReply(messageIdOf(item), other = item.message.role != ChatRole.USER, QuotedReply.textOf(words))
         showReply()
@@ -1070,10 +1071,8 @@ class LiveChatScreen(
         timeline.questionHost = questions
         timeline.requestHost = requests
         timeline.onSuggestion = ::sendSuggestion
-        timeline.onOpenDynamicUi = { target ->
-            composer.dismiss()
-            surf.comma.android.dynamicui.DynamicUiSheet.open(activity, target, ::fillDraft)
-        }
+        timeline.widgets = surf.comma.android.dynamicui.DynamicUiCards.of(activity, beforeOpen = composer::dismiss,
+            propose = ::fillDraft, reply = ::replyTo)
         timeline.onOpenMedia = ::openMedia
         timeline.imageGroupHost = imageGroups
         // Touching the conversation puts the keyboard and the attachment panel away; a question card's field keeps it.

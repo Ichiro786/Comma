@@ -261,11 +261,11 @@ class ChatTimelineView @JvmOverloads constructor(
             timelineAdapter.onSuggestion = value
         }
 
-    /** What a generated UI card opens on this page; unset, the cards are inert. */
-    internal var onOpenDynamicUi: ((surf.comma.android.dynamicui.DynamicUiTarget) -> Unit)?
-        get() = timelineAdapter.onOpenDynamicUi
+    /** The agent's widgets on this page; unset, each shows its summary and does nothing. */
+    internal var widgets: surf.comma.android.dynamicui.DynamicUiCards?
+        get() = timelineAdapter.widgets
         set(value) {
-            timelineAdapter.onOpenDynamicUi = value
+            timelineAdapter.widgets = value
         }
 
     /** A task brief row was tapped open or closed. */

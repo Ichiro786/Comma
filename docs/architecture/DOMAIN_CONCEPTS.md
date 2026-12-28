@@ -865,7 +865,8 @@ A checklist item can carry actions. Like card actions, a click only proposes a r
 A Worker composes UI content within its existing Task. Router routing and Task ownership stay unchanged.
 Implementation: [Agent tool](../../systems/apps/salix_agent/lib/salix_agent/tools/dynamic_ui.ex),
 [attachment owner](../../systems/apps/salix_im/lib/salix_im/conversation_attachments.ex),
-[client widget](../../clients/packages/app/src/components/chat/dynamic-ui/DynamicUiWidget.tsx).
+[client widget](../../clients/packages/app/src/components/chat/dynamic-ui/DynamicUiWidget.tsx),
+[Android widget](../../clients/apps/android/app/src/main/java/surf/comma/android/dynamicui/DynamicUiCards.kt).
 
 A question card (`question`) is an Agent Message content value, not an entity, and its answer is an ordinary user Message with a `question_answer` block.
 It is not a Capability Request: the Agent's turn ends when it asks, so no tool call waits for the answer, and the transcript keeps both facts.

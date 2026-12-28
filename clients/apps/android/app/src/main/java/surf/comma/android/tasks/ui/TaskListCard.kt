@@ -2,9 +2,6 @@ package surf.comma.android.tasks.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
@@ -29,6 +26,7 @@ import surf.comma.android.settings.AvatarView
 import surf.comma.android.shell.ModelLogos
 import surf.comma.android.tasks.TaskStatusBucket
 import surf.comma.android.tasks.TaskSummary
+import surf.comma.android.ui.widget.AgentCardSurface
 import surf.comma.android.ui.kit.rounded
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
@@ -60,13 +58,6 @@ class TaskListCardMetrics(theme: TaskTheme) {
 class TaskListCardView(context: Context, private val theme: TaskTheme = TaskTheme(context)) : ViewGroup(context) {
     val metrics = TaskListCardMetrics(theme)
     private val strings = TaskStrings(context)
-    private val bounds = RectF()
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.bgPrimary }
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = theme.hairlinePx
-        color = theme.borderPrimary
-    }
     private val rows = ArrayList<CompactTaskRowView>()
 
     var onOpenTask: ((String) -> Unit)? = null
@@ -76,7 +67,7 @@ class TaskListCardView(context: Context, private val theme: TaskTheme = TaskThem
     fun rowAt(index: Int): CompactTaskRowView = rows[index]
 
     init {
-        setWillNotDraw(false)
+        AgentCardSurface.on(this)
     }
 
     fun bind(
@@ -129,13 +120,6 @@ class TaskListCardView(context: Context, private val theme: TaskTheme = TaskThem
             row.layout(left, top, left + row.measuredWidth, top + row.measuredHeight)
             top += row.measuredHeight
         }
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val inset = theme.hairlinePx / 2f
-        bounds.set(inset, inset, width - inset, height - inset)
-        canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, fill)
-        canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, stroke)
     }
 }
 

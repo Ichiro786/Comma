@@ -69,7 +69,10 @@ internal class ReplySwipe(private val timeline: ChatTimelineView) {
 
     private fun messageAt(x: Float, y: Float): PreparedChatMessage? {
         if (onReply == null || x < EDGE_DP * density) return null
-        val cell = timeline.findChildViewUnder(x, y) as? ChatMessageCell ?: return null
+        val row = timeline.findChildViewUnder(x, y) ?: return null
+        // The agent's card is answered as its words are; its own controls take their drags first.
+        if (row !is ChatMessageCell) return timeline.rowOf(row)?.takeIf(::card)
+        val cell = row
         val item = cell.preparedItem?.takeIf(::answerable) ?: return null
         // Code and tables scrolled away from their start go back to it first.
         return item.takeIf { !scrollsBack(cell, x - cell.left - cell.translationX, y - cell.top - cell.translationY) }
@@ -130,15 +133,15 @@ internal class ReplySwipe(private val timeline: ChatTimelineView) {
 
     fun draw(canvas: Canvas) {
         if (travelPx <= 0f) return
-        val cell = cell() as? ChatMessageCell ?: return
-        val item = cell.preparedItem ?: return
+        val cell = cell() ?: return
+        val item = timeline.rowOf(cell) ?: return
         val progress = (travelPx / threshold).coerceIn(0f, 1f)
         // It grows from half its size and is seen only above it (the shared enter rule).
         val scale = (0.5f + 0.5f * progress) * if (armed) ARMED_SCALE else 1f
         val alpha = (progress * 255).toInt()
         val centerX = travelPx.coerceAtMost(threshold) - threshold / 2f
         val centerY = cell.top + cell.translationY +
-            if (item.drawBubble) item.bubbleTopPx + item.bubbleHeightPx / 2f else item.cellHeightPx / 2f
+            if (cell !is ChatMessageCell) cell.height / 2f else if (item.drawBubble) item.bubbleTopPx + item.bubbleHeightPx / 2f else item.cellHeightPx / 2f
         canvas.withTranslation(maxOf(centerX, RADIUS_DP * density + 4 * density), centerY) {
             scale(scale, scale)
             circle.alpha = alpha
@@ -164,5 +167,9 @@ internal class ReplySwipe(private val timeline: ChatTimelineView) {
         fun answerable(item: PreparedChatMessage): Boolean = item.message.role != ChatRole.SYSTEM &&
             item.message.cardKind == null && item.message.text.isNotBlank() &&
             item.message.status == surf.comma.android.chat.model.MessageStatus.COMPLETED
+
+        /** A card the agent drew: its summary is what an answer quotes. */
+        fun card(item: PreparedChatMessage): Boolean =
+            item.message.cardKind == surf.comma.android.chat.live.LiveRowKinds.INTERACTIVE_SUMMARY && item.message.text.isNotBlank()
     }
 }

@@ -21,7 +21,7 @@ python3 scripts/verify-scroll-usage.py
 python3 scripts/verify-release-isolation.py --dexdump "$ANDROID_HOME/build-tools/37.0.0/dexdump"
 ```
 
-Keep `--max-workers=2` on machines with less than 12 GB (Kotlin runs out of memory with more). CI's `scripts/ci-gradle.sh` uses 4 workers and `--parallel` on macOS VMs with at least 4 cores and 12 GB. CI: `Android Checks` in `.github/workflows/client-checks.yml`, which also builds `stagingInternal` with a throwaway key and publishes nothing.
+Keep `--max-workers=2` on machines with less than 12 GB (Kotlin runs out of memory with more). CI's `scripts/ci-gradle.sh` uses 4 workers and `--parallel` on macOS VMs with at least 4 cores and 12 GB. CI: `Android Checks` in `.github/workflows/android-checks.yml`: the unit tests of each flavor, lint, the client core and an unsigned arm64 release build. It holds no signing key and publishes nothing.
 
 ## Variants
 
@@ -84,7 +84,9 @@ Limits: 10 s startup, 8 concurrent calls, 48 KiB chunks; photos re-encoded ≤ 2
 
 ## Dynamic UI
 
-One isolated runtime per opened widget (`dynamic-ui-host.js`), sandboxed opaque-origin frame with a bound `MessagePort`; messages ≤ 40,000 UTF-8 bytes rechecked by `DynamicUiFrame`. Proposals need Add to draft and a later send; links must be HTTPS without credentials and confirmed; state ≤ 32 KiB.
+A declarative widget (`payload.view`) is drawn in its chat row with native views (`ViewTreeView`), under the shared contract in `viewTree.ts`. Its state changes update those views in place and are saved 160 ms after the last change, and when the row or the app leaves the screen. Only rows on the page read the core; 32 widgets stay ready per page. A button's request goes to the composer as a draft; the user sends it.
+
+Every other widget shows its summary and opens in a sheet: one isolated runtime per opened widget (`dynamic-ui-host.js`), sandboxed opaque-origin frame with a bound `MessagePort`; messages ≤ 40,000 UTF-8 bytes rechecked by `DynamicUiFrame`. Proposals need Add to draft and a later send; links must be HTTPS without credentials and confirmed; state ≤ 32 KiB.
 
 ## Settings
 

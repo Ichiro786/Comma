@@ -172,6 +172,7 @@ internal class RouterThreadScreen(
             .then(TaskRefCardLayout(TaskTheme(activity), activity.getString(R.string.chat_task_ref), UiSansTypeface)
             .then(QuestionCardLayout(activity, interactive = cards != null))
             .then(AgentRequestCardLayout(activity))
+            .then(surf.comma.android.dynamicui.DynamicUiCardLayout(activity))
             .then(ThreadRepliesLayout(activity))),
         bubbles = true,
     )
@@ -261,6 +262,12 @@ internal class RouterThreadScreen(
         timeline.onOpenMedia = { item, index ->
             openChatMedia(activity, media, prepared, item, index, revealMedia, alignMedia)
         }
+        timeline.widgets = surf.comma.android.dynamicui.DynamicUiCards.of(activity, propose = { text ->
+            val words = field.text.toString().trimEnd()
+            field.setText(if (words.isEmpty()) text else "$words\n\n$text")
+            field.setSelection(field.text.length)
+            field.requestFocus()
+        })
         cards?.let {
             timeline.questionHost = it.questions
             timeline.requestHost = it.requests

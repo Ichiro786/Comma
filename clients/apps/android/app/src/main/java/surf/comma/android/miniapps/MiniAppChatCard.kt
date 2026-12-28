@@ -48,13 +48,13 @@ internal class MiniAppChatRow(context: Context) : FrameLayout(context) {
     private val card = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = roundRect(context.color(R.color.token_bg_tertiary), context.dp(20).toFloat())
+        surf.comma.android.ui.widget.AgentCardSurface.on(this)
         setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
         isClickable = true
         tactile()
     }
     private val icon = ImageView(context).apply {
-        background = roundRect(context.color(R.color.token_bg_secondary), context.dp(10).toFloat())
+        background = roundRect(context.color(R.color.token_bg_quaternary), context.dp(10).toFloat())
         clipToOutline = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
