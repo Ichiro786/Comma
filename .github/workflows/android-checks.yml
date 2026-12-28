@@ -1,0 +1,114 @@
+# Tests, lint and an unsigned arm64 release build of the Android app, and the client core's own checks.
+# No job has a secret or signs anything: the signing key never comes to CI.
+name: Android Checks
+
+on:
+  pull_request:
+    paths:
+      [
+        "clients/**",
+        ".github/workflows/android-checks.yml",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+      ]
+  push:
+    branches: [main]
+    paths:
+      [
+        "clients/**",
+        ".github/workflows/android-checks.yml",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+      ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SDK_PACKAGES: "platforms;android-37.0 build-tools;37.0.0 ndk;27.2.12479018 cmake;3.22.1"
+
+jobs:
+  core:
+    name: Client core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Unit tests
+        working-directory: clients
+        run: npx vitest run packages/core/test packages/chat-contract
+      - name: Types
+        working-directory: clients/packages/core
+        run: npx tsc --noEmit -p .
+      - name: Design foundation
+        working-directory: clients
+        run: pnpm check:foundation
+
+  android:
+    name: Android (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: dev tests
+            tasks: ":app:testDevDebugUnitTest :core:test :scroll:test"
+          - name: staging tests
+            tasks: ":app:testStagingDebugUnitTest"
+          - name: prod tests
+            tasks: ":app:testProdDebugUnitTest"
+          - name: lint
+            tasks: "lint"
+          - name: release build
+            tasks: ":app:assembleProdRelease"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with: { node-version: 24, cache: pnpm }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with: { distribution: temurin, java-version: 25 }
+      - uses: gradle/actions/setup-gradle@34200a0beec884c862797c4cb3a7f0a9a0ce5c28 # v6
+      - name: Android SDK
+        # `yes` ends with a broken pipe once every license is accepted.
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" $SDK_PACKAGES > /dev/null
+      - run: pnpm install --frozen-lockfile
+      - name: Script tests
+        if: matrix.name == 'lint'
+        working-directory: clients/apps/android
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Gradle
+        working-directory: clients/apps/android
+        run: ./scripts/ci-gradle.sh ${{ matrix.tasks }} --continue
+      - name: Release isolation
+        if: matrix.name == 'release build'
+        working-directory: clients/apps/android
+        run: python3 scripts/verify-release-isolation.py --dexdump "$ANDROID_HOME/build-tools/37.0.0/dexdump" --variant prodRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.name == 'release build'
+        with:
+          name: comma-android-arm64-unsigned
+          path: clients/apps/android/app/build/outputs/apk/prod/release/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: reports-${{ strategy.job-index }}
+          path: |
+            clients/apps/android/*/build/reports
+            clients/apps/android/*/build/test-results
+          if-no-files-found: ignore
