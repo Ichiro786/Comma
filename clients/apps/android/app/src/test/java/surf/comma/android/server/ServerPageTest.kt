@@ -56,11 +56,27 @@ class ServerPageTest {
     }
 
     private fun page(block: (ActivityController<ServerActivity>) -> Unit) =
-        Robolectric.buildActivity(ServerActivity::class.java).use { block(it.setup().also { settle() }) }
+        Robolectric.buildActivity(ServerActivity::class.java).use {
+            shown = it
+            it.setup()
+            settle()
+            block(it)
+        }
+    private var shown: ActivityController<ServerActivity>? = null
 
-    private fun settle() = repeat(40) {
-        Thread.sleep(5)
+    private fun frames(count: Int) = repeat(count) {
+        Thread.sleep(2)
         shadowOf(Looper.getMainLooper()).idleFor(20, TimeUnit.MILLISECONDS)
+    }
+
+    /** Lets motion end, and every check that is on its way answer: those run on threads of their own. */
+    private fun settle() {
+        frames(40)
+        waitUntil { shown?.let { "Checking" in said(it) } != true }
+    }
+
+    private fun waitUntil(condition: () -> Boolean) {
+        for (round in 1..500) if (condition()) return else frames(5)
     }
 
     private fun texts(root: View): List<String> = when {
@@ -97,6 +113,7 @@ class ServerPageTest {
     @Test fun aCheckedServerCanBeSwitchedToAfterAPlainWarning() = page { c ->
         assertNull("nothing to switch to before a check", view(c, R.id.server_switch))
         check(c, "example.org")
+        waitUntil { "Email code" in said(c) }
         assertTrue(said(c), "Email code" in said(c))
         assertTrue("says how Google is turned on", "comma.google_auth.android_client_ids" in said(c))
         shoot(c, "server-checked")
@@ -115,13 +132,14 @@ class ServerPageTest {
     @Test fun aFailedPartIsNamedAndNothingSwitches() = page { c ->
         server.answers["api.example.org"] = UnknownHostException()
         check(c, "comma.example.org")
+        waitUntil { "Check again" in said(c) }
         assertTrue(said(c), "api.example.org was not found" in said(c))
         assertNull(view(c, R.id.server_switch))
         shoot(c, "server-failed")
         // Put right, the same check passes.
         server.answers.clear()
         row(c, "Check again").performClick()
-        settle()
+        waitUntil { view(c, R.id.server_switch) != null }
         assertFalse(said(c), "was not found" in said(c))
         assertTrue(view(c, R.id.server_switch)!!.isShown)
     }
@@ -148,7 +166,10 @@ class ServerPageTest {
     @Test fun aConnectedServerWithoutGoogleSaysHowToTurnItOn() {
         Servers.choose(context, mine)
         Servers.reload()
-        page { c -> assertTrue(said(c), "comma.google_auth.android_client_ids" in said(c) && context.packageName in said(c)) }
+        page { c ->
+            waitUntil { context.packageName in said(c) }
+            assertTrue(said(c), "comma.google_auth.android_client_ids" in said(c) && context.packageName in said(c))
+        }
     }
 
     @Test fun anAddressThatCannotWorkIsRefusedInTheField() = page { c ->

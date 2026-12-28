@@ -30,6 +30,7 @@ import surf.comma.android.R
 import surf.comma.android.ui.widget.LiquidGlass
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The picker on a real window over a made-up library of 2,000 pictures. */
 @RunWith(RobolectricTestRunner::class)
@@ -133,15 +134,15 @@ class MediaPickerSheetTest {
             activity.setContentView(FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) })
             settle()
             val library = Library(activity.contentResolver)
-            var read = 0
+            // Two pictures are read at once, on threads of their own.
+            val read = AtomicInteger()
             val sheet = MediaPickerSheet(activity, 8, false, actions, { MediaAccess.FULL }, library) {
-                read++
+                read.incrementAndGet()
                 Bitmap.createBitmap(120, 90, Bitmap.Config.ARGB_8888)
             }
             while (sheet.prepare()) settle(1)
-            settle()
-            val before = read
-            assertTrue("the first screen is read", before >= 24)
+            for (round in 1..20) if (read.get() < 24) settle()
+            assertTrue("the first screen is read", read.get() >= 24)
             sheet.show()
             val decor = activity.window.decorView
             decor.measure(View.MeasureSpec.makeMeasureSpec(decor.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(decor.height, View.MeasureSpec.EXACTLY))
