@@ -33,6 +33,7 @@ import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.theme.DesignTypography.Level
 import surf.comma.android.ui.theme.SurfaceSpec
 import surf.comma.android.ui.widget.GlassBackdrop
+import surf.comma.android.ui.widget.GlassPage
 import surf.comma.android.ui.widget.SurfaceHost
 import surf.comma.android.ui.widget.SurfaceLight
 import surf.comma.android.ui.widget.SurfaceMotion
@@ -110,7 +111,13 @@ internal open class SettingsDialog(
         light = card.solidSurface(radius)
     }
 
-    fun show() = host.show()
+    fun show() {
+        if (host.inPage) page = GlassPage.of(activity.window.decorView)
+        host.show()
+    }
+
+    /** The page under the dialog, as it was before the dialog came. */
+    private var page: GlassPage? = null
 
     fun dismiss() = dismiss(0f)
 
@@ -139,12 +146,12 @@ internal open class SettingsDialog(
 
     /** The page's glass in place of the solid surface; a card that later grows keeps it, over its new size. */
     private fun glaze() {
-        val page = activity.window.decorView as ViewGroup
+        val page = page ?: return
         fun lay() {
             if (card.width == 0 || card.height == 0 || !card.isAttachedToWindow) return
             val at = IntArray(2).also { place(card, it) }
             val bounds = RectF(at[0].toFloat(), at[1].toFloat(), (at[0] + card.width).toFloat(), (at[1] + card.height).toFloat())
-            card.background = GlassBackdrop(activity, page, root, bounds, radius)
+            card.background = GlassBackdrop(activity, page, bounds, radius)
         }
         lay()
         card.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (l != ol || t != ot || r != or || b != ob) card.post(::lay) }

@@ -19,6 +19,7 @@ import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.DrawableWrapper
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
 import android.Manifest
 import android.content.pm.PackageManager
 import android.text.InputType
@@ -59,12 +60,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import surf.comma.android.R
 import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.widget.Notice
 import surf.comma.android.media.picker.MediaAccess
 import surf.comma.android.media.picker.MediaPickerChoice
 import surf.comma.android.media.picker.MediaPickerSheet
+import surf.comma.android.media.picker.MediaThumbnailStore
 import surf.comma.android.media.PickedFile
 import surf.comma.android.platform.logging.AppLog
 import java.io.File
@@ -958,6 +961,8 @@ class ComposerView @JvmOverloads constructor(
         val activity = hostActivity() as? ComponentActivity
         if (activity == null) return launchSystemPick()
         if (MediaAccess.of(context) == MediaAccess.NONE) {
+            val app = context.applicationContext
+            CoroutineScope(Dispatchers.IO).launch { MediaThumbnailStore.forget(app) }
             mediaAccessLauncher?.open(MediaAccess.PERMISSIONS)
             return
         }
@@ -979,7 +984,29 @@ class ComposerView @JvmOverloads constructor(
         val question = pickingQuestion
         val limit = if (question != null) questionRemaining else model.remainingSlots
         if (limit <= 0) return
-        val sheet = MediaPickerSheet(activity, limit, question != null, object : MediaPickerSheet.Actions {
+        val sheet = readySheet?.takeIf { question == null && it.limit == limit } ?: makeMediaSheet(activity, limit, question)
+        if (sheet !== readySheet) readySheet?.remove()
+        readySheet = null
+        mediaSheet = sheet
+        sheet.show(if (question == null) plusInWindow() else null)
+    }
+
+    /** A picker made while the menu that leads to it is open, so that choosing Photos only has to show it. */
+    private var readySheet: MediaPickerSheet? = null
+    private val getReady = Runnable {
+        val activity = hostActivity() as? ComponentActivity ?: return@Runnable
+        val limit = model.remainingSlots
+        if (!menu.shown || mediaSheet != null || limit <= 0 || useSystemPicker() || MediaAccess.of(context) == MediaAccess.NONE) return@Runnable
+        val sheet = readySheet?.takeIf { it.limit == limit } ?: makeMediaSheet(activity, limit, null).also {
+            readySheet?.remove()
+            readySheet = it
+        }
+        // A part at a time, each when the main thread has nothing better to do.
+        Looper.myQueue().addIdleHandler { readySheet === sheet && sheet.prepare() }
+    }
+
+    private fun makeMediaSheet(activity: ComponentActivity, limit: Int, question: String?) =
+        MediaPickerSheet(activity, limit, question != null, object : MediaPickerSheet.Actions {
             override fun picked(uris: List<Uri>) {
                 mediaSheet = null
                 if (question != null) onQuestionPicked(uris) else onPicked(uris)
@@ -1008,10 +1035,7 @@ class ComposerView @JvmOverloads constructor(
                 mediaSheet = null
                 pickingQuestion = null
             }
-        }, from = if (question == null) plusInWindow() else null)
-        mediaSheet = sheet
-        sheet.show()
-    }
+        })
 
     private fun launchSystemPick() {
         if (pickingQuestion != null) launchSystemQuestionImages() else launchSystemPhotos()
@@ -1066,6 +1090,8 @@ class ComposerView @JvmOverloads constructor(
         menu.bringToFront()
         applyTranslation()
         menu.show(plusButton)
+        removeCallbacks(getReady)
+        postDelayed(getReady, READY_AFTER_MS)
         SurfaceTick.SELECT.on(plusButton)
         rotatePlus()
         render(animate = true)
@@ -1334,6 +1360,9 @@ class ComposerView @JvmOverloads constructor(
         setPicking(false)
         mediaSheet?.remove()
         mediaSheet = null
+        removeCallbacks(getReady)
+        readySheet?.remove()
+        readySheet = null
         mediaAccessLauncher?.unregister()
         mediaAccessLauncher = null
         dictation.cancel()
@@ -1437,6 +1466,8 @@ class ComposerView @JvmOverloads constructor(
         const val KEY_CAMERA = "comma.composer.camera"
         const val KEY_PHOTOS = "comma.composer.photos"
         const val HOLD_MS = 220L
+        /** Once the menu has grown out of "+" and lies still. */
+        const val READY_AFTER_MS = 380L
         const val SLIDE_FROM_DP = 24
         const val KEY_MEDIA = "comma.composer.media"
         const val STATE_QUESTION_REMAINING = "question_remaining"

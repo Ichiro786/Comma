@@ -44,6 +44,7 @@ import surf.comma.android.ui.theme.DesignTypography.Level
 import surf.comma.android.ui.theme.SurfaceSpec
 import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.widget.GlassBackdrop
+import surf.comma.android.ui.widget.GlassPage
 import surf.comma.android.ui.widget.LiquidGlass
 import surf.comma.android.ui.widget.SurfaceHost
 import surf.comma.android.ui.widget.SurfaceMotion
@@ -163,7 +164,13 @@ class EmojiPanel(private val activity: ComponentActivity, private val anchor: Em
         }
     }
 
-    fun show() = host.show()
+    fun show() {
+        if (LiquidGlass.enabled) page = GlassPage.of(activity.window.decorView)
+        host.show()
+    }
+
+    /** The page under the panel, as it was before the panel came. */
+    private var page: GlassPage? = null
 
     fun dismiss() = dismiss(0f)
 
@@ -201,9 +208,7 @@ class EmojiPanel(private val activity: ComponentActivity, private val anchor: Em
             leftMargin = place.left.toInt(); topMargin = place.top.toInt()
             gravity = Gravity.TOP or Gravity.LEFT
         }
-        if (LiquidGlass.enabled && root.isHardwareAccelerated) {
-            card.background = GlassBackdrop(activity, activity.window.decorView as ViewGroup, root, RectF(place), radius)
-        }
+        page?.let { card.background = GlassBackdrop(activity, it, RectF(place), radius) }
     }
 
     /** The keyboard came or went: the panel springs to its new place from where it is. */

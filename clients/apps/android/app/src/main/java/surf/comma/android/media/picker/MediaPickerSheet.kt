@@ -52,6 +52,7 @@ import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.theme.SurfaceSpec
 import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.widget.GlassBackdrop
+import surf.comma.android.ui.widget.GlassPage
 import surf.comma.android.ui.widget.LiquidGlass
 import surf.comma.android.ui.widget.Notice
 import surf.comma.android.ui.widget.SurfaceLight
@@ -68,16 +69,18 @@ import kotlin.math.roundToInt
  * is the composer's glass over the page; with it off, an opaque sheet. It follows the finger between half and full
  * height, closes on a drag down, the dim or back (which it follows), and picks at most [limit] items in order.
  *
- * It grows out of [from], the control that asked for it, as one shape: the glass widens and rises into the sheet, and
- * its content comes in once there is room for it. It stretches past full height (docs/DESIGN.md §9.1).
+ * It grows out of the control that asked for it as one shape: the glass widens and rises into the sheet, and its
+ * content comes in once there is room for it. It stretches past full height (docs/DESIGN.md §9.1).
+ *
+ * It can be made before it is asked for: [prepare] builds it and reads the newest pictures a little at a time, and
+ * [show] then only puts it in the window. What few openings use (search, folders, a held picture) is built when used.
  */
 internal class MediaPickerSheet(
     private val activity: ComponentActivity,
-    private val limit: Int,
+    val limit: Int,
     /** For a question card's answer: images only, with no camera or files. */
     private val imagesOnly: Boolean,
     private val actions: Actions,
-    private val from: RectF? = null,
     private val access: () -> MediaAccess = { MediaAccess.of(activity) },
     private val library: MediaLibrary = MediaLibrary(activity.contentResolver, imagesOnly),
     /** Reads a thumbnail; replaceable in tests. */
@@ -99,14 +102,18 @@ internal class MediaPickerSheet(
     private val selection = MediaSelection(limit)
     private val paints = MediaCellPaints(activity, style)
     // As large as a cell and no larger.
-    private val thumbnails = readThumbnail?.let { read -> MediaThumbnails(scope) { item, _ -> read(item) } }
-        ?: MediaThumbnails(activity.contentResolver, scope,
-            (minOf(activity.resources.displayMetrics.widthPixels, style.dp(MAX_SHEET_DP)) / COLUMNS).coerceAtLeast(1))
+    private val cellPx = (minOf(activity.resources.displayMetrics.widthPixels, style.dp(MAX_SHEET_DP)) / COLUMNS).coerceAtLeast(1)
+    private val thumbnails = MediaThumbnails(scope, readThumbnail?.let { read -> MediaThumbnailStore(cellPx, null) { item, _ -> read(item) } }
+        ?: MediaThumbnailStore.of(activity, cellPx))
+    /** What it grows out of, in the window; null rises from the foot. */
+    private var from: RectF? = null
     /** How many items the grid has read, which is where its next page starts. */
     private var read = 0
     private val seen = HashSet<Long>()
+    /** The newest pictures, read before the sheet was asked for. */
+    private var ready: List<MediaItem> = emptyList()
     private var album: MediaAlbum? = null
-    private var searching: Job? = null
+    private var searchWait: Job? = null
     private var search = ""
     private var rows = newRows()
     /** The way the grid last moved: 1 towards older items, -1 back. */
@@ -218,18 +225,26 @@ internal class MediaPickerSheet(
 
     private val albumButton = chip("")
     private val searchButton = ImageButton(activity)
-    private val searchField = EditText(activity)
+    private val header = LinearLayout(activity)
+    private val content = FrameLayout(activity)
+    private val searchPart = lazy(LazyThreadSafetyMode.NONE, ::buildSearch)
+    private val searchField by searchPart
+    private val searching get() = searchPart.isInitialized() && searchField.visibility == View.VISIBLE
     private val filesButton = chip(activity.getString(R.string.media_picker_files))
     private val systemButton = chip(activity.getString(R.string.media_picker_system))
-    private val limitedBanner = LinearLayout(activity)
+    private val limitedPart = lazy(LazyThreadSafetyMode.NONE, ::buildLimited)
+    private val limitedBanner by limitedPart
     internal val grid = RecyclerView(activity)
     private val gridLayout = LinearLayoutManager(activity)
-    private val empty = TextView(activity)
-    private val albumList = RecyclerView(activity)
+    private val emptyPart = lazy(LazyThreadSafetyMode.NONE, ::buildEmpty)
+    private val empty by emptyPart
+    private val albumList by lazy(LazyThreadSafetyMode.NONE, ::buildAlbums)
     private val selectedStrip = LinearLayout(activity)
     private val addButton = TextView(activity)
     private val bottomBar = LinearLayout(activity)
-    private val peek = MediaPeek(activity) { hidePeek() }
+    private val peekPart = lazy(LazyThreadSafetyMode.NONE, ::buildPeek)
+    private val peek by peekPart
+    private val peeking get() = peekPart.isInitialized() && peek.visibility == View.VISIBLE
     private var peekLoad: Job? = null
 
     private val gridAdapter = GridAdapter()
@@ -243,8 +258,8 @@ internal class MediaPickerSheet(
         override fun handleOnBackCancelled() = straighten.animateTo(0f)
 
         override fun handleOnBackPressed() {
-            if (peek.visibility == View.VISIBLE) hidePeek()
-            else if (searchField.visibility == View.VISIBLE) showSearch(false)
+            if (peeking) hidePeek()
+            else if (searching) showSearch(false)
             else if (albumsUp) showAlbums(false)
             else return dismiss()
             straighten.animateTo(0f)
@@ -255,7 +270,27 @@ internal class MediaPickerSheet(
         build()
     }
 
-    fun show() {
+    private var prepared = 0
+
+    /** Does the next small part of getting ready; false when there is no more to do. */
+    fun prepare(): Boolean {
+        if (removed) return false
+        when (prepared++) {
+            0 -> scope.launch {
+                val page = withContext(Dispatchers.IO) { runCatching { library.page(null, 0, FIRST_PAGE) }.getOrDefault(emptyList()) }
+                if (layer.parent == null) ready = page
+                thumbnails.prefetch(page.take(FIRST_SCREEN))
+            }
+            in 1..FIRST_ROWS -> grid.recycledViewPool.putRecycledView(gridAdapter.createViewHolder(grid, CELLS))
+            else -> return false
+        }
+        return true
+    }
+
+    /** Puts it in the window, growing out of [from] there, or rising from the foot without one. */
+    fun show(from: RectF? = null) {
+        this.from = from
+        val page = if (LiquidGlass.enabled) GlassPage.of(root) else null
         root.addView(layer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val insets = ViewCompat.getRootWindowInsets(root)
             ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -268,7 +303,7 @@ internal class MediaPickerSheet(
         activity.onBackPressedDispatcher.addCallback(back)
         card.post {
             if (removed) return@post
-            installMaterial(margin, top)
+            installMaterial(page, margin, top)
             if (from != null && ComposerStyle.motionEnabled) {
                 grown = 0f
                 offset = (from.top - card.top).coerceIn(0f, card.height.toFloat())
@@ -291,7 +326,8 @@ internal class MediaPickerSheet(
 
     /** Reads access and the media again: after a permission answer, or on opening. */
     fun refresh() {
-        limitedBanner.visibility = if (access() == MediaAccess.LIMITED) View.VISIBLE else View.GONE
+        val limited = access() == MediaAccess.LIMITED
+        if (limited || limitedPart.isInitialized()) limitedBanner.visibility = if (limited) View.VISIBLE else View.GONE
         albums = emptyList()
         albumsLoading?.cancel()
         albumsLoading = null
@@ -305,7 +341,7 @@ internal class MediaPickerSheet(
         albumsLoading = scope.launch {
             val allName = activity.getString(R.string.media_picker_recents)
             albums = withContext(Dispatchers.IO) { runCatching { library.albums(allName) }.getOrDefault(emptyList()) }
-            albumList.adapter?.notifyDataSetChanged()
+            if (albumsUp) albumList.adapter?.notifyDataSetChanged()
         }
     }
 
@@ -355,10 +391,10 @@ internal class MediaPickerSheet(
         root.removeView(layer)
     }
 
-    private fun installMaterial(margin: Int, top: Int) {
+    private fun installMaterial(page: GlassPage?, margin: Int, top: Int) {
         val bounds = RectF(margin.toFloat(), top.toFloat(), (margin + card.width).toFloat(), (top + card.height).toFloat())
-        if (LiquidGlass.enabled && card.isHardwareAccelerated && card.width > 0 && card.height > 0) {
-            backdrop = GlassBackdrop(activity, root, layer, bounds, radius, shadow = true)
+        if (page != null && card.isHardwareAccelerated && card.width > 0 && card.height > 0) {
+            backdrop = GlassBackdrop(activity, page, bounds, radius, shadow = true)
             card.background = backdrop
         } else {
             sheet.solidSurface(radius, bottomCorners = false)
@@ -392,7 +428,7 @@ internal class MediaPickerSheet(
             topMargin = style.dp(8)
         })
 
-        val header = LinearLayout(activity).apply {
+        header.apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(style.dp(12), style.dp(8), style.dp(12), style.dp(8))
         }
@@ -409,7 +445,7 @@ internal class MediaPickerSheet(
             setPadding(inset, inset, inset, inset)
             background = GradientDrawable().apply { setColor(style.bgQuaternary); cornerRadius = style.dp(20f) }
             contentDescription = activity.getString(R.string.media_picker_search)
-            setOnClickListener { showSearch(searchField.visibility != View.VISIBLE) }
+            setOnClickListener { showSearch(!searching) }
         }
         header.addView(searchButton, LinearLayout.LayoutParams(style.dp(40), style.dp(40)).apply { marginEnd = style.dp(8) })
         filesButton.visibility = if (imagesOnly) View.GONE else View.VISIBLE
@@ -417,39 +453,6 @@ internal class MediaPickerSheet(
         header.addView(systemButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { marginStart = style.dp(8) })
         sheet.addView(header)
-        searchField.apply {
-            hint = activity.getString(R.string.media_picker_search_hint)
-            style.applyText(this, DesignTypography.Level.REGULAR)
-            setTextColor(style.textPrimary)
-            setHintTextColor(style.textPlaceholder)
-            setPadding(style.dp(14), 0, style.dp(14), 0)
-            background = GradientDrawable().apply { setColor(style.bgQuaternary); cornerRadius = style.dp(20f) }
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
-            visibility = View.GONE
-            setOnEditorActionListener { _, _, _ -> hideKeyboard(); true }
-            doAfterTextChanged { searchFor(it?.toString().orEmpty()) }
-        }
-        sheet.addView(searchField, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, style.dp(44))
-            .apply { setMargins(style.dp(12), 0, style.dp(12), style.dp(8)) })
-
-        limitedBanner.apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(style.dp(16), style.dp(4), style.dp(12), style.dp(8))
-            visibility = View.GONE
-            addView(TextView(activity).apply {
-                setText(R.string.media_picker_limited)
-                style.applyText(this, DesignTypography.Level.SMALL)
-                setTextColor(style.textTertiary)
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(chip(activity.getString(R.string.media_picker_select_more)).apply {
-                setOnClickListener { actions.selectMore() }
-            })
-        }
-        sheet.addView(limitedBanner)
-
-        val content = FrameLayout(activity)
         grid.layoutManager = gridLayout
         grid.adapter = gridAdapter
         grid.itemAnimator = null
@@ -467,23 +470,13 @@ internal class MediaPickerSheet(
             }
 
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                if (newState == RecyclerView.SCROLL_STATE_IDLE) readAhead()
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    readAhead()
+                    settled()
+                } else thumbnails.rest()
             }
         })
         content.addView(grid, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        empty.apply {
-            setText(R.string.media_picker_empty)
-            style.applyText(this, DesignTypography.Level.REGULAR)
-            setTextColor(style.textTertiary)
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, style.dp(160), 0, 0)
-            visibility = View.GONE
-        }
-        content.addView(empty)
-        albumList.layoutManager = LinearLayoutManager(activity)
-        albumList.adapter = AlbumAdapter()
-        albumList.visibility = View.GONE
-        content.addView(albumList, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         sheet.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         bottomBar.apply {
@@ -518,13 +511,63 @@ internal class MediaPickerSheet(
         content.addView(bottomBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM))
 
-        peek.apply {
-            setBackgroundColor(PEEK_DIM)
-            visibility = View.GONE
-            contentDescription = activity.getString(R.string.media_picker_close_preview)
-        }
-        layer.addView(peek, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         updateAlbumButton()
+    }
+
+    private fun buildSearch() = EditText(activity).apply {
+        hint = activity.getString(R.string.media_picker_search_hint)
+        style.applyText(this, DesignTypography.Level.REGULAR)
+        setTextColor(style.textPrimary)
+        setHintTextColor(style.textPlaceholder)
+        setPadding(style.dp(14), 0, style.dp(14), 0)
+        background = GradientDrawable().apply { setColor(style.bgQuaternary); cornerRadius = style.dp(20f) }
+        isSingleLine = true
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        imeOptions = EditorInfo.IME_ACTION_SEARCH
+        visibility = View.GONE
+        setOnEditorActionListener { _, _, _ -> hideKeyboard(); true }
+        doAfterTextChanged { searchFor(it?.toString().orEmpty()) }
+        sheet.addView(this, sheet.indexOfChild(header) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, style.dp(44))
+            .apply { setMargins(style.dp(12), 0, style.dp(12), style.dp(8)) })
+    }
+
+    private fun buildLimited() = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(style.dp(16), style.dp(4), style.dp(12), style.dp(8))
+        visibility = View.GONE
+        addView(TextView(activity).apply {
+            setText(R.string.media_picker_limited)
+            style.applyText(this, DesignTypography.Level.SMALL)
+            setTextColor(style.textTertiary)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(chip(activity.getString(R.string.media_picker_select_more)).apply {
+            setOnClickListener { actions.selectMore() }
+        })
+        sheet.addView(this, sheet.indexOfChild(content))
+    }
+
+    private fun buildEmpty() = TextView(activity).apply {
+        setText(R.string.media_picker_empty)
+        style.applyText(this, DesignTypography.Level.REGULAR)
+        setTextColor(style.textTertiary)
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(0, style.dp(160), 0, 0)
+        content.addView(this, content.indexOfChild(grid) + 1)
+    }
+
+    private fun buildAlbums() = RecyclerView(activity).apply {
+        layoutManager = LinearLayoutManager(activity)
+        adapter = AlbumAdapter()
+        visibility = View.GONE
+        content.addView(this, content.indexOfChild(grid) + 1,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun buildPeek() = MediaPeek(activity) { hidePeek() }.apply {
+        setBackgroundColor(PEEK_DIM)
+        visibility = View.GONE
+        contentDescription = activity.getString(R.string.media_picker_close_preview)
+        layer.addView(this, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
     private fun chip(text: String) = TextView(activity).apply {
@@ -591,7 +634,7 @@ internal class MediaPickerSheet(
     }
 
     private fun hideKeyboard() {
-        if (!searchField.hasFocus()) return
+        if (!searchPart.isInitialized() || !searchField.hasFocus()) return
         WindowCompat.getInsetsController(activity.window, searchField).hide(WindowInsetsCompat.Type.ime())
         searchField.clearFocus()
     }
@@ -599,8 +642,8 @@ internal class MediaPickerSheet(
     private fun searchFor(text: String) {
         val words = text.trim()
         if (words == search) return
-        searching?.cancel()
-        searching = scope.launch {
+        searchWait?.cancel()
+        searchWait = scope.launch {
             delay(SEARCH_DELAY_MS)
             search = words
             restart()
@@ -618,8 +661,15 @@ internal class MediaPickerSheet(
         complete = false
         aheadOf = -1
         rows = newRows()
+        val first = ready
+        ready = emptyList()
+        // What was read ahead is there in the first frame; the library is asked again all the same.
+        if (first.isNotEmpty() && album == null && search.isEmpty()) {
+            rows.append(first)
+            checking = first
+        }
         gridAdapter.notifyDataSetChanged()
-        empty.visibility = View.GONE
+        if (emptyPart.isInitialized()) empty.visibility = View.GONE
         gridLayout.scrollToPositionWithOffset(0, 0)
         loadMore()
     }
@@ -637,8 +687,35 @@ internal class MediaPickerSheet(
             complete = page.size < count
             read += page.size
             // Not while the list is laying itself out, which a scroll may have asked from.
-            grid.post { if (rows === into) added(page) }
+            grid.post { if (rows === into) arrived(page) }
         }
+    }
+
+    /** The first page of an opening that already shows one it read ahead: the same leaves the grid as it is. */
+    private var checking: List<MediaItem>? = null
+
+    private fun arrived(page: List<MediaItem>) {
+        val shown = checking
+        checking = null
+        if (shown == null) return added(page)
+        if (removed) return
+        if (shown == page) {
+            page.forEach { seen.add(it.id) }
+            return settled()
+        }
+        rows = newRows()
+        gridAdapter.notifyDataSetChanged()
+        added(page)
+    }
+
+    /** At rest, the pictures further on are made ready for a fling through them. */
+    private fun settled() {
+        if (removed || grid.scrollState != RecyclerView.SCROLL_STATE_IDLE) return
+        val edge = gridLayout.findLastVisibleItemPosition().coerceAtLeast(0)
+        val next = ArrayList<MediaItem>()
+        var position = edge
+        while (position < rows.size && next.size < PREPARED) (rows[position++] as? MediaRow.Cells)?.let { next += it.items }
+        thumbnails.prepare(next)
     }
 
     private fun added(page: List<MediaItem>) {
@@ -647,7 +724,9 @@ internal class MediaPickerSheet(
         val change = rows.append(page.filter { seen.add(it.id) })
         if (change.changed >= 0) gridAdapter.notifyItemChanged(change.changed)
         if (change.added > 0) gridAdapter.notifyItemRangeInserted(rows.size - change.added, change.added)
-        empty.visibility = if (complete && read == 0) View.VISIBLE else View.GONE
+        settled()
+        val nothing = complete && read == 0
+        if (nothing || emptyPart.isInitialized()) empty.visibility = if (nothing) View.VISIBLE else View.GONE
     }
 
     /** Reads the thumbnails of the next rows the way the grid is going. */
@@ -724,7 +803,7 @@ internal class MediaPickerSheet(
         peek.open(cell)
         SurfaceTick.HOLD.on(grid)
         // What the grid already has, at once, until the larger one is read.
-        thumbnails.load(item) { if (peek.visibility == View.VISIBLE) peek.show(it) }?.cancel()
+        thumbnails.load(item) { if (peeking) peek.show(it) }?.cancel()
         peekLoad?.cancel()
         val size = android.util.Size(root.width.coerceAtLeast(1), root.height.coerceAtLeast(1))
         peekLoad = scope.launch {
@@ -737,7 +816,7 @@ internal class MediaPickerSheet(
 
     private fun hidePeek() {
         peekLoad?.cancel()
-        peek.leave()
+        if (peekPart.isInitialized()) peek.leave()
     }
 
     private fun recycle(row: View) {
@@ -962,8 +1041,13 @@ internal class MediaPickerSheet(
         const val PAGE = 240
         const val PREFETCH_ROWS = 12
         const val ALBUM_DP = 128
-        const val RISE_WITHIN_MS = 80L
+        const val RISE_WITHIN_MS = 40L
         const val FIRST_PAGE = 48
+        /** What a sheet made ahead has ready: the pictures and rows of its first screen. */
+        const val FIRST_SCREEN = 32
+        const val FIRST_ROWS = 9
+        /** How many pictures past the screen have a glance made while the grid rests. */
+        const val PREPARED = 480
         const val AHEAD_ROWS = 6
         const val KEPT_ROWS = 4
         const val POOLED_ROWS = 24

@@ -1,5 +1,6 @@
 package surf.comma.android.ui.widget
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -363,6 +364,8 @@ internal class GlassSheet(context: Context, private val shadow: Boolean = true) 
     private val shaders = arrayOfNulls<RuntimeShader>(24)
     /** Solid-backdrop direct shaders (pressed=false, pressed=true) for GlassSurface: zero texture fetches. */
     private val solidShaders = arrayOfNulls<RuntimeShader>(2)
+    /** The shaders of a panel over a [GlassPage], before its picture is here and after. */
+    private val pageShaders = arrayOfNulls<RuntimeShader>(2)
     private val faceScratch = FloatArray(3)
 
     // Current shape & material state, pushed cleanly whenever the active specialized shader runs.
@@ -413,6 +416,9 @@ internal class GlassSheet(context: Context, private val shadow: Boolean = true) 
     fun setTint(@ColorInt color: Int) {
         tintColor = color
     }
+
+    /** The tint of a panel. Words lie on it: what is bright under it keeps its colour and gives up most of its light. */
+    fun veiled(context: Context) = setTint(context.getColor(R.color.token_surface_veil))
 
     /** How much whiter the whole glass goes under a press, as the iOS tab bar does while its indicator is lifted. */
     fun setPressVeil(amount: Float) {
@@ -671,6 +677,67 @@ internal class GlassSheet(context: Context, private val shadow: Boolean = true) 
         return shader
     }
 
+    /**
+     * Direct Paint shader for a panel that draws from a [picture] [panelColor] has toned already, one part in
+     * [GlassPage.SCALE] of the window the card lies at ([originX], [originY]) in. [shown] of it lies over the glass of
+     * the plain [ground]. One texture is read, once a pixel.
+     */
+    fun pageShader(picture: Shader?, @ColorInt ground: Int, shown: Float, originX: Float, originY: Float): RuntimeShader {
+        val key = if (picture != null) 1 else 0
+        val shader = pageShaders[key] ?: RuntimeShader(pageShaderSource(night, picture != null)).also { pageShaders[key] = it }
+        shader.setFloatUniform("invDensity", 1f / density)
+        shader.setFloatUniform("density", density)
+        shader.setFloatUniform("outsideLimit", max(1f, 0.85f * density))
+        shader.setFloatUniform("dropShift", 8f * density)
+        shader.setFloatUniform("side", aSide)
+        val halfX = (aR - aL) * 0.5f
+        val halfY = (aB - aT) * 0.5f
+        val round = max(aRad, 0.001f)
+        shader.setFloatUniform("centerA", (aL + aR) * 0.5f, (aT + aB) * 0.5f)
+        shader.setFloatUniform("innerA", halfX - aRad, halfY - aRad)
+        shader.setFloatUniform("radA", aRad, 1f / round, -0.43f * round)
+        shader.setFloatUniform("roomA", ((halfX - aRad) / (0.45f * round)).coerceIn(0f, 1f), ((halfY - aRad) / (0.45f * round)).coerceIn(0f, 1f))
+        val panel = GlassOptics.panel(aSide)
+        shader.setFloatUniform("shadowA", if (shadow) 0.3f * (0.04f + (if (night) 0.56f else 0.36f) * panel) else 0f,
+            1f / (4f + 20f * panel), shadowReachDp(panel))
+        val r = Color.red(ground) / 255f
+        val g = Color.green(ground) / 255f
+        val b = Color.blue(ground) / 255f
+        val plain = floatArrayOf(r, g, b)
+        val face = panelColor(plain, plain, plain)
+        shader.setFloatUniform("base", Color.red(face) / 255f, Color.green(face) / 255f, Color.blue(face) / 255f)
+        shader.setFloatUniform("ring", 0.65f * (r * 0.2126f + g * 0.7152f + b * 0.0722f))
+        if (picture != null) {
+            shader.setInputShader("page", picture)
+            shader.setFloatUniform("shown", shown)
+            shader.setFloatUniform("origin", originX, originY)
+            shader.setFloatUniform("cell", 1f / GlassPage.SCALE)
+        }
+        return shader
+    }
+
+    /**
+     * A wide panel's colour over a page that is [under] its own blur, [wide] under the fill's and [far] under the
+     * glow's: what the shader of a live glass works out for each pixel of each frame, with the tint laid in.
+     */
+    fun panelColor(under: FloatArray, wide: FloatArray, far: FloatArray): Int {
+        val mixed = FloatArray(3) { channel ->
+            val half = (under[channel] + wide[channel]) / 2f
+            half + ((if (night) min(half, wide[channel]) else max(half, wide[channel])) - half) * 0.9f
+        }
+        val glow = FloatArray(3)
+        computeFace(mixed[0], mixed[1], mixed[2], 1f, 1f, mixed)
+        computeFace(far[0], far[1], far[2], 1f, 1f, glow)
+        val tint = Color.alpha(tintColor) / 255f
+        val over = intArrayOf(Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor))
+        var color = 0xFF
+        for (channel in 0..2) {
+            val face = mixed[channel] + (glow[channel] - mixed[channel]) * 0.1f
+            color = color shl 8 or ((face + (over[channel] / 255f - face) * tint) * 255f).roundToInt().coerceIn(0, 255)
+        }
+        return color
+    }
+
     private fun computeFace(r: Float, g: Float, b: Float, t: Float, t2: Float, out: FloatArray) {
         val luma = r * 0.2126f + g * 0.7152f + b * 0.0722f
         val cr = r - luma
@@ -802,6 +869,13 @@ internal class GlassSheet(context: Context, private val shadow: Boolean = true) 
         private fun solidShaderSource(night: Boolean, pressed: Boolean): String {
             val key = (if (night) 2 else 0) + (if (pressed) 1 else 0)
             return cachedSolidSources.computeIfAbsent(key) { buildSolidShader(night, pressed) }
+        }
+
+        private val cachedPageSources = java.util.concurrent.ConcurrentHashMap<Int, String>()
+
+        private fun pageShaderSource(night: Boolean, pictured: Boolean): String {
+            val key = (if (night) 2 else 0) + (if (pictured) 1 else 0)
+            return cachedPageSources.computeIfAbsent(key) { buildPageShader(night, pictured) }
         }
 
         private const val SHARED_MATH = """
@@ -980,6 +1054,92 @@ internal class GlassSheet(context: Context, private val shadow: Boolean = true) 
                     }
                     $pressBlock
                     return around * half(1.0 - cover) + half4(half3(color * cover), half(cover));
+                }
+            """.trimIndent()
+        }
+
+        /** The rim, light and shadow of the live glass round a colour that is read, not worked out. */
+        private fun buildPageShader(night: Boolean, pictured: Boolean): String {
+            val line = if (night) "clamp((75.0 - turn) * 0.01818182, 0.0, 1.0)" else "(0.35 + 0.65 * clamp((75.0 - turn) * 0.01818182, 0.0, 1.0))"
+            return """
+                ${if (pictured) "uniform shader page; uniform float shown; uniform float2 origin; uniform float cell;" else ""}
+                uniform float2 centerA;
+                uniform float2 innerA;
+                uniform float3 radA;
+                uniform float2 roomA;
+                uniform float3 shadowA;
+                uniform float density;
+                uniform float invDensity;
+                uniform float outsideLimit;
+                uniform float dropShift;
+                uniform float side;
+                uniform float3 base;
+                uniform float ring;
+
+                $SHARED_MATH
+
+                float outerShadow(float2 p) {
+                    if (shadowA.x <= 0.0) return 0.0;
+                    float drop = roundedFast(p - float2(0.0, dropShift), centerA, innerA, radA.x) * invDensity;
+                    return drop < shadowA.z ? shadowA.x * oneMinusBelow(drop * shadowA.y) : 0.0;
+                }
+
+                half4 main(float2 p) {
+                    float2 relA = p - centerA;
+                    float2 qA = abs(relA) - innerA;
+                    float dRaw = length(max(qA, float2(0.0))) + min(max(qA.x, qA.y), 0.0) - radA.x;
+                    if (dRaw > outsideLimit) return half4(0.0, 0.0, 0.0, half(outerShadow(p)));
+
+                    float d = dRaw + easedQ(qA, radA, roomA);
+                    float deep = -d * invDensity;
+                    float bend = min(side * 0.25, 20.0) * density;
+                    float2 n = float2(0.0, -1.0);
+                    float cover = 1.0;
+                    if (-d < bend || d > -1.5) {
+                        n = roundedGradQ(relA, qA);
+                        if (d > -1.5) cover = clamp(0.5 - d / (abs(n.x) + abs(n.y)), 0.0, 1.0);
+                    }
+
+                    half around = 0.0;
+                    if (cover < 1.0) {
+                        float keep = 1.0 - outerShadow(p);
+                        if (deep > -0.85) {
+                            float ny = abs(n.y);
+                            float turn = 90.0 - sqrt(max(1.0 - ny, 0.0)) * (89.99613 + ny * (-12.15326 + ny * (4.25484 - ny * 1.07311)));
+                            keep *= 1.0 - $line * clamp(1.12 + 1.344 * min(deep, 0.0), 0.0, 1.0) * (1.0 - ring);
+                        }
+                        around = half(1.0 - keep);
+                    }
+                    if (cover <= 0.0) return half4(0.0, 0.0, 0.0, around);
+
+                    float3 color = base;
+                    ${if (pictured) """
+                    float2 q = p;
+                    if (-d < bend) {
+                        float u = 1.0 - clamp(-d / bend, 0.0, 1.0);
+                        q -= n * (min(side * 0.5, 60.0) * density * (1.0 - sqrt(max(1.0 - u * u, 0.0))));
+                    }
+                    color = mix(base, page.eval((q + origin) * cell).rgb, shown);""" else ""}
+                    if (deep < 21.0) {
+                        float dropped = roundedFast(p - float2(0.0, dropShift), centerA, innerA, radA.x) * invDensity;
+                        if (abs(dropped) < 13.0) color *= 1.0 - innerShadowAmt(dropped);
+                    }
+                    if (deep < 8.7) {
+                        float facing = abs(n.y);
+                        if (facing > 0.1736) {
+                            float off = sqrt(max(1.0 - facing, 0.0)) * (89.99613 + facing * (-12.15326 + facing * (4.25484 - facing * 1.07311)));
+                            float edge = 0.0;
+                            if (off < 58.0) {
+                                float far = 1.0 - deep * 0.11494253;
+                                edge = 0.374 * pow43(1.0 - off * 0.01724138) * far * far;
+                            }
+                            if (deep < 1.24 && off < 80.0) {
+                                edge += 1.45 * pow43(1.0 - off * 0.0125) * clamp(1.0 - deep * 0.8064516, 0.0, 1.0);
+                            }
+                            if (edge > 0.0) color = clamp(color + edge * (vibrant(color) - color), 0.0, 1.0);
+                        }
+                    }
+                    return half4(half3(color * cover), half(cover) + around * half(1.0 - cover));
                 }
             """.trimIndent()
         }
@@ -2013,177 +2173,63 @@ internal class GlassLens(
 }
 
 /**
- * The glass of a menu that floats over its window, in the card's own bounds so it scales and fades with the card.
- * [bounds] is the card in [root]'s coordinates. Everything in [root] but [above] is recorded once; the recording
- * refers to their render nodes, so what plays under the menu keeps playing. With [shadow] it casts the glass's own
- * shadow; without, the card casts one by its elevation.
+ * The glass of a panel that floats over its window, in the card's own bounds so it scales and fades with the card.
+ * [bounds] is the card in the window. It draws straight on the card's canvas from [page], which was blurred and toned
+ * once: a new shape sets a few numbers, and nothing under the panel is drawn again while it is up. With [shadow] it
+ * casts the glass's own shadow; without, the card casts one by its elevation.
  */
 internal class GlassBackdrop(
     context: Context,
-    private val root: ViewGroup,
-    private val above: View,
+    private val page: GlassPage,
     private val bounds: RectF,
-    private val radius: Float,
+    radius: Float,
     shadow: Boolean = false,
 ) : Drawable() {
-    private val density = context.resources.displayMetrics.density
-    private val width = bounds.width().toInt()
-    private val height = bounds.height().toInt()
-    private val page = context.getColor(R.color.token_bg_primary)
-    private val content = RenderNode("glass-menu-content")
-    private val node = RenderNode("glass-menu")
-    private var layersNode: RenderNode? = null
-    private var splitNode: RenderNode? = null
-    private var halfNode: RenderNode? = null
-    private var halfOut: RenderNode? = null
-    private val layers = GlassLayers(density)
-    /** What the node holds, in [root]'s coordinates: the card and a margin round it, no further than the window. */
-    private val source = Rect()
-    private val outputClip = Rect()
-    private val panelSplit = GlassPanelSplit()
-    private var recorded = false
-    private var halfRecorded = false
-    private var splitDirty = true
-    private val sheet = GlassSheet(context, shadow)
+    private val sheet = GlassSheet(context, shadow).apply { veiled(context) }
+    private val ground = context.getColor(R.color.token_bg_primary)
+    private val paint = Paint()
+    private val clip = Rect()
+    private val placed = Rect()
+    /** How much of the page's picture shows; the rest is the glass over the page's plain ground. */
+    private var shown = 0f
+    private var drawn = false
+    private var fade: ValueAnimator? = null
+    private var stale = true
 
     init {
-        // Words lie on it: a bright picture or message under it keeps its colour and gives up most of its light.
-        sheet.setTint(context.getColor(R.color.token_surface_veil))
-        setShape(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius)
+        setShape(RectF(0f, 0f, bounds.width(), bounds.height()), radius)
+        page.whenReady(::reveal)
     }
 
-    /** Moves the glass to [shape], in the card's coordinates, melted into [other] across [blendPx] when there is one. */
-    fun setShape(shape: RectF, radius: Float, other: GlassShape? = null, blendPx: Float = 0f) {
-        // The card whole is held whatever the shape on its way there, with the margin of the larger of the two.
-        val side = min(shape.width(), shape.height()) / density
-        val pad = (GlassOptics.pad(max(side, min(width, height) / density)) * density).toInt()
-        val held = Rect(bounds.left.toInt() - pad, bounds.top.toInt() - pad, bounds.left.toInt() + width + pad, bounds.top.toInt() + height + pad)
-        if (root.width > 0 && root.height > 0) held.intersect(0, 0, root.width, root.height)
-        val moved = held != source
-        source.set(held)
-        // The card's corner in the node.
-        val dx = bounds.left.toInt() - source.left
-        val dy = bounds.top.toInt() - source.top
-        val placed = Rect(shape.left.roundToInt() + dx, shape.top.roundToInt() + dy, shape.right.roundToInt() + dx, shape.bottom.roundToInt() + dy)
-        val also = other?.let { GlassShape(Rect(it.bounds).apply { offset(dx, dy) }, it.radius) }
-        // The copies follow the shape as it grows from a control into the card: a control needs none.
-        val beforeLow = layers.lowSigma
-        val beforeHigh = layers.highSigma
-        val beforeGlow = layers.glowCell[2]
-        val wasSplit = panelSplit.active
-        layers.layout(source.width(), source.height(), GlassOptics.panel(side), side)
-        sheet.setShapes(GlassShape(placed, radius), also, 0, 0, blendPx)
-        sheet.setLayers(source.width(), source.height(), layers)
-        sheet.outputClip(outputClip)
-        sheet.computePanelSplit(panelSplit)
-        if (panelSplit.active) {
-            val sn = splitNode ?: RenderNode("glass-menu-split").also { splitNode = it }
-            sn.setPosition(0, 0, layers.nodeWidth, layers.nodeHeight)
-            sn.setRenderEffect(sheet.effect())
-            val hn = halfNode ?: RenderNode("glass-menu-half").also { halfNode = it }
-            hn.setPosition(0, 0, layers.nodeWidth, layers.nodeHeight)
-            hn.setRenderEffect(sheet.halfEffect())
-        } else {
-            node.setPosition(0, 0, layers.nodeWidth, layers.nodeHeight)
-            node.setRenderEffect(sheet.effect())
+    private fun reveal() {
+        stale = true
+        if (!drawn || !ValueAnimator.areAnimatorsEnabled()) {
+            shown = 1f
+            invalidateSelf()
+        } else fade = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = DesignMotion.durationMillis(DesignMotion.stateChange)
+            addUpdateListener { shown = it.animatedValue as Float; stale = true; invalidateSelf() }
+            start()
         }
-        if (moved) {
-            halfRecorded = false
-            recorded = false
-        } else if (wasSplit != panelSplit.active || beforeLow != layers.lowSigma || beforeHigh != layers.highSigma || beforeGlow != layers.glowCell[2]) {
-            recorded = false
-        }
-        splitDirty = true
+    }
+
+    /** Moves the glass to [shape], in the card's coordinates. */
+    fun setShape(shape: RectF, radius: Float) {
+        shape.round(placed)
+        sheet.setShapes(GlassShape(placed, radius), null, 0, 0, 0f)
+        sheet.outputClip(clip)
+        stale = true
         invalidateSelf()
     }
 
     override fun draw(canvas: Canvas) {
         if (!canvas.isHardwareAccelerated) return
-        if (!content.hasDisplayList()) {
-            content.setPosition(0, 0, root.width, root.height)
-            val recording = content.beginRecording()
-            try {
-                for (index in 0 until root.childCount) {
-                    val child = root.getChildAt(index)
-                    if (child === above || child.visibility != View.VISIBLE) continue
-                    recording.withTranslation(child.x, child.y) { child.draw(this) }
-                }
-            } finally { content.endRecording() }
-            halfRecorded = false
-            recorded = false
-            splitDirty = true
+        if (stale) {
+            paint.shader = sheet.pageShader(page.picture, ground, shown, bounds.left, bounds.top)
+            stale = false
         }
-        if (panelSplit.active) {
-            // Plain RenderNode (no nested compositing layer around GlassLayers.half, which would add 1-frame lag).
-            val atlas = layersNode ?: RenderNode("glass-menu-layers").also { layersNode = it }
-            val sn = splitNode ?: RenderNode("glass-menu-split").also { splitNode = it }
-            val hn = halfNode ?: RenderNode("glass-menu-half").also { halfNode = it }
-            if (!recorded || !atlas.hasDisplayList() || !sn.hasDisplayList() || !hn.hasDisplayList()) {
-                atlas.setPosition(0, 0, layers.nodeWidth, layers.nodeHeight)
-                val atlasRec = atlas.beginRecording()
-                try {
-                    layers.record(atlasRec, source.width(), source.height(), reRecordHalf = !halfRecorded, draw = ::under)
-                } finally { atlas.endRecording() }
-                sn.setPosition(0, 0, layers.nodeWidth, layers.nodeHeight)
-                val sRec = sn.beginRecording()
-                try { sRec.drawRenderNode(atlas) } finally { sn.endRecording() }
-                hn.setPosition(0, 0, layers.nodeWidth, layers.nodeHeight)
-                val hRec = hn.beginRecording()
-                try { hRec.drawRenderNode(atlas) } finally { hn.endRecording() }
-                halfRecorded = true
-                recorded = true
-                splitDirty = true
-            }
-            val ho = halfOut ?: RenderNode("glass-menu-half-out").apply {
-                setUseCompositingLayer(true, null)
-            }.also { halfOut = it }
-            if (splitDirty || !ho.hasDisplayList()) {
-                val halfW = (source.width() + 1) / 2
-                val halfH = (source.height() + 1) / 2
-                ho.setPosition(0, 0, halfW, halfH)
-                val hoRec = ho.beginRecording()
-                try {
-                    hoRec.clipRect(panelSplit.halfClip)
-                    hoRec.drawRenderNode(hn)
-                } finally { ho.endRecording() }
-                splitDirty = false
-            }
-            canvas.withTranslation(source.left - bounds.left, source.top - bounds.top) {
-                save()
-                clipRect(panelSplit.fullClip)
-                for (i in 0 until panelSplit.stripCount) clipOutRect(panelSplit.strips[i])
-                scale(2f, 2f)
-                drawRenderNode(ho)
-                restore()
-                for (i in 0 until panelSplit.stripCount) {
-                    val strip = panelSplit.strips[i]
-                    save()
-                    clipRect(strip)
-                    drawRenderNode(sn)
-                    restore()
-                }
-            }
-            return
-        }
-        if (!recorded || !node.hasDisplayList()) {
-            val recording = node.beginRecording()
-            try {
-                layers.record(recording, source.width(), source.height(), reRecordHalf = !halfRecorded, draw = ::under)
-            } finally { node.endRecording() }
-            halfRecorded = true
-            recorded = true
-        }
-        canvas.withTranslation(source.left - bounds.left, source.top - bounds.top) {
-            if (!outputClip.isEmpty) clipRect(outputClip)
-            drawRenderNode(node)
-        }
-    }
-
-    /** What lies under the card and round it, from the node's origin. */
-    private fun under(canvas: Canvas) {
-        canvas.drawColor(page)
-        canvas.translate(-source.left.toFloat(), -source.top.toFloat())
-        canvas.drawRenderNode(content)
+        drawn = true
+        canvas.drawRect(clip, paint)
     }
 
     override fun setAlpha(alpha: Int) = Unit
@@ -2256,7 +2302,10 @@ internal class GlassMenuLayer private constructor(private val root: ViewGroup) :
     }
 
     /** A glass card of [radius] at [bounds] in the window, with the glass's own shadow or without. */
-    fun backdrop(bounds: RectF, radius: Float, shadow: Boolean = false) = GlassBackdrop(context, root, this, bounds, radius, shadow)
+    fun backdrop(bounds: RectF, radius: Float, shadow: Boolean = false) = GlassBackdrop(context, page, bounds, radius, shadow)
+
+    /** The window as it is before this layer goes over it. */
+    private val page = GlassPage.of(root)
 
     companion object {
         /** The layer for a menu at [bounds] in [anchor]'s window; null while the glass is off or the window is too small for it. */

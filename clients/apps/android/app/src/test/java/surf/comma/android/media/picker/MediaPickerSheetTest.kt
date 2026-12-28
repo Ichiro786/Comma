@@ -76,12 +76,12 @@ class MediaPickerSheetTest {
             activity.setContentView(FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) })
             settle()
             val library = Library(activity.contentResolver)
-            val sheet = MediaPickerSheet(activity, limit, false, actions, from, { MediaAccess.FULL }, library) { item ->
+            val sheet = MediaPickerSheet(activity, limit, false, actions, { MediaAccess.FULL }, library) { item ->
                 Bitmap.createBitmap(120, 90, Bitmap.Config.ARGB_8888).apply {
                     eraseColor(Color.HSVToColor(floatArrayOf(item.id * 37f % 360f, 0.5f, 0.7f)))
                 }
             }
-            sheet.show()
+            sheet.show(from)
             settle()
             block(activity, library, sheet)
             sheet.remove()
@@ -123,6 +123,36 @@ class MediaPickerSheetTest {
         byDescription(activity, activity.getString(R.string.media_picker_albums, activity.getString(R.string.media_picker_recents))).performClick()
         settle()
         assertEquals(1, library.counted)
+    }
+
+    @Test fun `a sheet made ahead has its pictures in the first frame and reads the library again behind them`() {
+        Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
+            val activity = controller.get()
+            activity.setTheme(R.style.Theme_Chat)
+            controller.setup()
+            activity.setContentView(FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) })
+            settle()
+            val library = Library(activity.contentResolver)
+            var read = 0
+            val sheet = MediaPickerSheet(activity, 8, false, actions, { MediaAccess.FULL }, library) {
+                read++
+                Bitmap.createBitmap(120, 90, Bitmap.Config.ARGB_8888)
+            }
+            while (sheet.prepare()) settle(1)
+            settle()
+            val before = read
+            assertTrue("the first screen is read", before >= 24)
+            sheet.show()
+            val decor = activity.window.decorView
+            decor.measure(View.MeasureSpec.makeMeasureSpec(decor.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(decor.height, View.MeasureSpec.EXACTLY))
+            decor.layout(0, 0, decor.width, decor.height)
+            assertTrue("no wait for the library", cells(sheet).count { it.item != null } > 12)
+            settle()
+            assertTrue("a picture taken meanwhile is not missed", library.pages.size >= 2)
+            val ids = cells(sheet).mapNotNull { it.item?.id }
+            assertEquals("each once", ids.distinct(), ids)
+            sheet.remove()
+        }
     }
 
     @Test fun `a search shows what it found, and closing it brings the grid back`() = open { activity, library, sheet ->
@@ -181,8 +211,8 @@ class MediaPickerSheetTest {
                 settle()
                 val decor = activity.window.decorView
                 val plus = RectF(30f, decor.height - 200f, 150f, decor.height - 80f)
-                val sheet = MediaPickerSheet(activity, 8, false, actions, plus, { MediaAccess.FULL }, Library(activity.contentResolver)) { null }
-                sheet.show()
+                val sheet = MediaPickerSheet(activity, 8, false, actions, { MediaAccess.FULL }, Library(activity.contentResolver)) { null }
+                sheet.show(plus)
                 val tops = (0 until 60).map { settle(1); IntArray(2).also(sheet.grid::getLocationInWindow)[1] }
                 assertTrue("it moves on the way", tops.distinct().size > 3)
                 assertTrue("the sheet is open", sheet.grid.isShown)

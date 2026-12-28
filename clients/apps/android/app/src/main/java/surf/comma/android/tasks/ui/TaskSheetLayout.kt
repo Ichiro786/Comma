@@ -24,6 +24,7 @@ import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.SurfaceSpec
 import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.widget.GlassBackdrop
+import surf.comma.android.ui.widget.GlassPage
 import surf.comma.android.ui.widget.LiquidGlass
 
 /**
@@ -94,12 +95,13 @@ class TaskSheetLayout(
     private var glassRadius = 0f
     private var onGlass: () -> Unit = {}
     private var glass: GlassBackdrop? = null
+    private var under: GlassPage? = null
     private val shape = RectF()
     private val lastShape = Rect()
 
     /**
      * Puts the page's glass, with top corners of [radius], under the sheet while the glass is on; [onReady] then takes
-     * the sheet's own fill away. The page is recorded once, so moving the sheet only shades the glass again.
+     * the sheet's own fill away. The page is taken once an opening, so moving the sheet only shades the glass again.
      */
     internal fun glaze(radius: Float, onReady: () -> Unit) {
         glassRadius = radius
@@ -109,7 +111,12 @@ class TaskSheetLayout(
     private fun shapeGlass(content: View) {
         val page = parent as? ViewGroup ?: return
         if (glassRadius <= 0f || !LiquidGlass.enabled || !isHardwareAccelerated || width == 0 || height == 0) return
-        val surface = glass ?: GlassBackdrop(context, page, this, RectF(x, y, x + width, y + height), glassRadius).also {
+        val surface = glass ?: run {
+            val at = IntArray(2).also(page::getLocationInWindow)
+            val left = at[0] + x
+            val top = at[1] + y
+            GlassBackdrop(context, under ?: GlassPage.of(page), RectF(left, top, left + width, top + height), glassRadius)
+        }.also {
             glass = it
             glassLayer.background = it
             onGlass()
@@ -168,6 +175,12 @@ class TaskSheetLayout(
 
     fun open() {
         if (isOpen) return
+        // The page as it is now; a sheet turned back on its way out is still on it and keeps what it has.
+        if (visibility != VISIBLE && glassRadius > 0f && LiquidGlass.enabled && isAttachedToWindow) {
+            under = GlassPage.of(this)
+            glass = null
+            lastShape.setEmpty()
+        }
         visibility = VISIBLE
         if (!isLaidOut || height == 0) {
             // Not measured yet: the layout pass places the sheet off screen, then opens it.

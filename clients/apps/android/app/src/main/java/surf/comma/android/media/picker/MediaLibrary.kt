@@ -24,7 +24,12 @@ internal data class MediaItem(
     val takenAt: Long,
     /** When it reached the device, in Unix milliseconds: the order the grid is in. */
     val addedAt: Long = takenAt,
-)
+    /** When its file last changed, in Unix seconds: an edited picture is another one. */
+    val version: Long = 0,
+) {
+    /** Tells its picture from every other, and from what it was before an edit. */
+    val key: Long get() = id xor (version shl 32)
+}
 
 /** A folder of the device's media; [id] null is all of it. */
 internal data class MediaAlbum(val id: Long?, val name: String, val count: Int, val cover: MediaItem?)
@@ -133,13 +138,13 @@ internal open class MediaLibrary(private val resolver: ContentResolver, private 
         val taken = long(FileColumns.DATE_TAKEN)
         val added = long(FileColumns.DATE_ADDED) * 1000
         return MediaItem(id, ContentUris.withAppendedId(collection, id), video, long(FileColumns.DURATION),
-            if (taken > 0) taken else added, added)
+            if (taken > 0) taken else added, added, long(FileColumns.DATE_MODIFIED))
     }
 
     private companion object {
         val COLUMNS = arrayOf(
             FileColumns._ID, FileColumns.MEDIA_TYPE, FileColumns.DURATION, FileColumns.DATE_TAKEN,
-            FileColumns.DATE_ADDED, FileColumns.BUCKET_ID, FileColumns.BUCKET_DISPLAY_NAME,
+            FileColumns.DATE_ADDED, FileColumns.DATE_MODIFIED, FileColumns.BUCKET_ID, FileColumns.BUCKET_DISPLAY_NAME,
         )
     }
 }

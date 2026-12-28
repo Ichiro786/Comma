@@ -23,6 +23,7 @@ import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.widget.GlassBackdrop
+import surf.comma.android.ui.widget.GlassPage
 import surf.comma.android.ui.widget.GlassMenuMorph
 import surf.comma.android.ui.widget.LiquidGlass
 import kotlin.math.abs
@@ -129,7 +130,7 @@ internal class AttachMenuView(
         if (!RectF(0f, 0f, root.width.toFloat(), root.height.toFloat()).contains(bounds)) return false
         home = page
         page.removeView(this)
-        val glass = GlassBackdrop(context, root, this, bounds, radius, shadow = true)
+        val glass = GlassBackdrop(context, GlassPage.of(root), bounds, radius, shadow = true)
         card.background = glass
         // The glass draws its own shadow past the card, so only the rows are clipped.
         card.clipToOutline = false

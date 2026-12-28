@@ -95,7 +95,7 @@ internal class MediaCellView(context: Context, private val paints: MediaCellPain
     }
 
     fun bind(value: MediaItem, order: Int, thumbnails: MediaThumbnails) {
-        if (item?.id == value.id && !camera && (picture != null || load?.isActive == true)) return selected(order)
+        if (item?.key == value.key && !camera && (picture != null || load?.isActive == true)) return selected(order)
         clear()
         item = value
         lengthText = if (value.video) length(value.durationMillis) else ""
@@ -140,7 +140,8 @@ internal class MediaCellView(context: Context, private val paints: MediaCellPain
             paints.camera?.draw(canvas)
             return
         }
-        if (item == null) return
+        // A place whose picture is still to come is plain: a ring on nothing reads as a fault.
+        if (item == null || picture == null && order == 0) return
         picture?.let {
             // The middle square of the picture fills the cell.
             val side = min(it.width, it.height)
