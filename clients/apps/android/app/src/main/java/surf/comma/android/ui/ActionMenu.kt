@@ -6,7 +6,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -17,6 +16,7 @@ import surf.comma.android.ui.kit.dp
 import surf.comma.android.ui.kit.label
 import surf.comma.android.ui.kit.pressedFill
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.widget.GlassMenuMorph
 import surf.comma.android.ui.widget.LiquidGlass
 import surf.comma.android.ui.widget.MenuSurface
@@ -63,7 +63,7 @@ class ActionMenu(private val context: Context) {
      */
     fun show(anchor: View, haptic: Boolean = false, at: android.graphics.PointF? = null) {
         if (isEmpty) return
-        if (haptic) anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        if (haptic) SurfaceTick.HOLD.on(anchor)
         val width = context.dp(WIDTH_DP)
         val list = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

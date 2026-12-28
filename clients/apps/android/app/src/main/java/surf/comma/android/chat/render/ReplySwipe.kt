@@ -3,7 +3,6 @@ package surf.comma.android.chat.render
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.graphics.withTranslation
@@ -14,6 +13,7 @@ import surf.comma.android.scroll.widget.RecyclerView
 import surf.comma.android.scroll.widget.RevealDrag
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
+import surf.comma.android.ui.theme.SurfaceTick
 
 /**
  * Dragging a message to the right answers it: its row follows the finger ([RevealDrag]) and an arrow grows in beside it.
@@ -106,8 +106,7 @@ internal class ReplySwipe(private val timeline: ChatTimelineView) {
         val passed = travel >= threshold
         if (passed != armed) {
             armed = passed
-            timeline.performHapticFeedback(if (passed) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
-                else HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE)
+            (if (passed) SurfaceTick.ARM else SurfaceTick.DISARM).on(timeline)
         }
         setTravel(travel)
     }

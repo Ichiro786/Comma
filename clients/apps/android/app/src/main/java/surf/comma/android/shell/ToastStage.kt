@@ -26,6 +26,7 @@ import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography.Level
 import surf.comma.android.ui.theme.SurfaceSpec
+import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.widget.SurfaceLight
 import surf.comma.android.workspace.WorkspaceStore
 
@@ -132,7 +133,7 @@ class ToastStage(private val activity: ComponentActivity, private val store: Wor
         card.animate().alpha(1f).setDuration(DesignMotion.durationMillis(DesignMotion.dialogEnter)).start()
         post { drop.animateTo(rest()) }
         announceForAccessibility(toast.message)
-        if (toast.error) performHapticFeedback(android.view.HapticFeedbackConstants.REJECT)
+        if (toast.error) SurfaceTick.REJECT.on(this)
         schedule()
     }
 

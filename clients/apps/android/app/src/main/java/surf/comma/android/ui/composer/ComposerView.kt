@@ -60,6 +60,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import surf.comma.android.R
+import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.widget.Notice
 import surf.comma.android.media.picker.MediaAccess
 import surf.comma.android.media.picker.MediaPickerChoice
@@ -780,7 +781,7 @@ class ComposerView @JvmOverloads constructor(
         val draftText = model.text
         val outgoingText = draftText.trim()
         val outgoing = attachments
-        performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        SurfaceTick.CONFIRM.on(this)
         fun complete(accepted: Boolean) {
             submitting = false
             if (accepted) {
@@ -1065,7 +1066,7 @@ class ComposerView @JvmOverloads constructor(
         menu.bringToFront()
         applyTranslation()
         menu.show(plusButton)
-        plusButton.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        SurfaceTick.SELECT.on(plusButton)
         rotatePlus()
         render(animate = true)
     }

@@ -62,6 +62,7 @@ import surf.comma.android.ui.kit.tactile
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignTypography
+import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.theme.UiSansTypeface
 import kotlin.coroutines.resume
 import surf.comma.android.ui.widget.Notice
@@ -480,7 +481,7 @@ internal class RouterThreadScreen(
     }
 
     private fun View.selectionTickIfEnabled() {
-        if (isEnabled) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        if (isEnabled) SurfaceTick.SELECT.on(this)
     }
 
     override fun onTopChanged(top: Boolean) {

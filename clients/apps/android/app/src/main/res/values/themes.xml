@@ -8,6 +8,8 @@
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowBackground">@color/canvas_grey</item>
         <item name="android:forceDarkAllowed">false</item>
+        <!-- Text cursors, handles and selection follow the app's accent. -->
+        <item name="android:colorAccent">@color/token_bg_brand_solid</item>
     </style>
 
     <!-- Task list and task detail pages. -->

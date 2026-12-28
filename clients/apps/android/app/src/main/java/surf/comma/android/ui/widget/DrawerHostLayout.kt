@@ -2,7 +2,6 @@ package surf.comma.android.ui.widget
 
 import android.content.Context
 import android.util.AttributeSet
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -14,6 +13,7 @@ import androidx.dynamicanimation.animation.FloatPropertyCompat
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.SurfaceSpec
+import surf.comma.android.ui.theme.SurfaceTick
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -174,7 +174,7 @@ class DrawerHostLayout @JvmOverloads constructor(
         }
         visibilityChanged(visible)
         if ((previous < 0.9f && drawerProgress >= 0.9f) || (previous > 0.1f && drawerProgress <= 0.1f)) {
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            SurfaceTick.SELECT.on(this)
         }
     }
 

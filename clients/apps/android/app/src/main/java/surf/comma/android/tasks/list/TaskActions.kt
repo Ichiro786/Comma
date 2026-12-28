@@ -27,6 +27,7 @@ import surf.comma.android.ui.kit.RowsAdapter
 import surf.comma.android.ui.kit.dp
 import surf.comma.android.ui.kit.label
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.workspace.TaskShare
 import surf.comma.android.tasks.data.taskSummaryOf
 import surf.comma.android.workspace.WorkspaceStore
@@ -302,7 +303,7 @@ internal class ShareSheet(
             activity.getString(if (copied) R.string.share_copied else R.string.share_copy)).onClick {
             activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(task.title, share.url))
             copied = true
-            it.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            SurfaceTick.CONFIRM.on(it)
             render()
         })
         details.add(SettingsRow(activity, null, activity.getString(R.string.share_messages)).value(share.messageCount.toString()))

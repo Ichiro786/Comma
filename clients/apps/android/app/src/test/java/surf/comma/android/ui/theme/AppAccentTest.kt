@@ -93,6 +93,18 @@ class AppAccentTest {
         assertEquals(plain, app.getColor(R.color.token_bg_brand_solid))
     }
 
+    @Config(sdk = [35], qualifiers = "+notnight")
+    @Test fun `selected text in a plain field takes the accent`() {
+        AppAccent.set(app, AccentChoice(AccentSource.PICKED, Color.rgb(0xC2, 0x35, 0x8F)))
+        Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
+            controller.get().setTheme(R.style.Theme_Chat)
+            controller.setup()
+            val activity = controller.get()
+            assertEquals(ColorUtils.setAlphaComponent(activity.getColor(R.color.token_bg_brand_solid), 0xFF),
+                ColorUtils.setAlphaComponent(android.widget.EditText(activity).highlightColor, 0xFF))
+        }
+    }
+
     @Test fun `another wallpaper changes the colours of the app as it runs, and the screen in front is made again`() {
         LiquidGlass.enabled = true
         AppAccent.set(app, AccentChoice(AccentSource.DEVICE))

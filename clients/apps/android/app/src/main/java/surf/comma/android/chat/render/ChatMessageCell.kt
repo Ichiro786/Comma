@@ -16,7 +16,6 @@ import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.GestureDetector
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
@@ -36,6 +35,7 @@ import surf.comma.android.chat.model.MessageStatus
 import surf.comma.android.chat.model.TimelineBlockKinds
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
+import surf.comma.android.ui.theme.SurfaceTick
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -209,7 +209,7 @@ class ChatMessageCell(context: Context) : FrameLayout(context), TimelineMediaCel
                 if (actionHits.any { it.contains(event.x, event.y) }) return
                 selectionAnchor = PointF(event.x, event.y)
                 pressPoint = PointF(event.x, event.y)
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                SurfaceTick.HOLD.on(this@ChatMessageCell)
                 onLongPress?.invoke(item)
             }
 

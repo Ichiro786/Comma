@@ -19,7 +19,6 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.ActionMode
 import android.view.GestureDetector
-import android.view.HapticFeedbackConstants
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -36,6 +35,7 @@ import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography
+import surf.comma.android.ui.theme.SurfaceTick
 
 /**
  * Six digit cells backed by one invisible editor. A single editor keeps the keyboard, paste,
@@ -197,7 +197,7 @@ internal class CodeInputView(context: Context) : ViewGroup(context) {
     /** The wrong code: shake the row once, then empty it and return to the first cell. */
     fun reject() {
         setInvalid(true)
-        performHapticFeedback(HapticFeedbackConstants.REJECT)
+        SurfaceTick.REJECT.on(this)
         clearAfterShake?.let(::removeCallbacks)
         val reset = Runnable {
             clearAfterShake = null
@@ -243,7 +243,7 @@ internal class CodeInputView(context: Context) : ViewGroup(context) {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         if (clipboard.primaryClipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) != true &&
             clipboard.primaryClipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML) != true) return
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        SurfaceTick.HOLD.on(this)
         startActionMode(object : ActionMode.Callback2() {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 menu.add(Menu.NONE, android.R.id.paste, Menu.NONE, android.R.string.paste)
