@@ -14,6 +14,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import surf.comma.android.ui.Background
 import surf.comma.android.ui.Appearance
 import surf.comma.android.ui.AppearanceStore
 import surf.comma.android.ui.theme.AccentChoice
@@ -76,6 +82,9 @@ interface LocalSettingsBackend {
  * immediately; if applying it fails, the previous value comes back with a [SettingsNotice].
  */
 class LocalSettings(private val backend: LocalSettingsBackend) {
+    /** For the switches: each waits for the disk, and its thumb is moving while it does. */
+    private val disk = CoroutineScope(SupervisorJob() + Background.files)
+    private val inOrder = Mutex()
     private val mutableState = MutableStateFlow(backend.read())
     val state: StateFlow<LocalSettingsState> = mutableState.asStateFlow()
     private val mutableNotices = MutableSharedFlow<SettingsNotice>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -105,6 +114,7 @@ class LocalSettings(private val backend: LocalSettingsBackend) {
         SettingsAction.PERSONAL_MEETING_BOT,
         { it.personalMeetingBot == value },
         { it.copy(personalMeetingBot = value) },
+        back = { now, was -> now.copy(personalMeetingBot = was.personalMeetingBot) },
     ) {
         backend.applyPersonalMeetingBot(value)
     }
@@ -113,6 +123,7 @@ class LocalSettings(private val backend: LocalSettingsBackend) {
         SettingsAction.THREAD_REPLIES,
         { it.showThreadRepliesInMain == value },
         { it.copy(showThreadRepliesInMain = value) },
+        back = { now, was -> now.copy(showThreadRepliesInMain = was.showThreadRepliesInMain) },
     ) {
         backend.applyShowThreadRepliesInMain(value)
     }
@@ -121,6 +132,7 @@ class LocalSettings(private val backend: LocalSettingsBackend) {
         SettingsAction.ROUTER_THREADS,
         { it.routerThreads == value },
         { it.copy(routerThreads = value) },
+        back = { now, was -> now.copy(routerThreads = was.routerThreads) },
     ) {
         backend.applyRouterThreads(value)
     }
@@ -129,17 +141,23 @@ class LocalSettings(private val backend: LocalSettingsBackend) {
         action: SettingsAction,
         unchanged: (LocalSettingsState) -> Boolean,
         next: (LocalSettingsState) -> LocalSettingsState,
+        /** Kept on the disk's own thread; [back] puts the setting itself back if that fails. */
+        back: ((LocalSettingsState, LocalSettingsState) -> LocalSettingsState)? = null,
         apply: () -> Unit,
     ) {
         val before = mutableState.value
         if (unchanged(before)) return
         mutableState.update(next)
-        try {
+        fun keep(undo: () -> Unit) = try {
             apply()
         } catch (_: Exception) {
-            mutableState.value = before
+            undo()
             mutableNotices.tryEmit(SettingsNotice(action, SettingsProblem.STORAGE))
+            Unit
         }
+        if (back == null) return keep { mutableState.value = before }
+        // Another setting may have changed by then, and stays; one changed again is its own next write's to settle.
+        disk.launch { inOrder.withLock { keep { mutableState.update { if (unchanged(it)) back(it, before) else it } } } }
     }
 }
 

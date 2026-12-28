@@ -30,6 +30,7 @@ import surf.comma.android.home.HomePage
 import surf.comma.android.inbox.InboxPage
 import surf.comma.android.inbox.InboxProjection
 import surf.comma.android.notify.ReplyNotifications
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.settings.RootPage
 import surf.comma.android.settings.SettingsGraph
 import surf.comma.android.settings.SettingsHost
@@ -347,6 +348,7 @@ class AppShell(
 
     private fun showTab(next: AppTab) {
         tab = next
+        FrameScene.page(FrameScene.valueOf(next.name))
         tabBar.select(next)
         home.isVisible = next == AppTab.HOME
         inboxTab.host.isVisible = next == AppTab.INBOX

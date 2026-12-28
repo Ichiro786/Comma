@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import surf.comma.android.R
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.scroll.widget.LinearLayoutManager
 import surf.comma.android.scroll.widget.RecyclerView
 import surf.comma.android.ui.composer.ComposerStyle
@@ -54,6 +55,7 @@ import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.widget.GlassBackdrop
 import surf.comma.android.ui.widget.GlassPage
 import surf.comma.android.ui.widget.LiquidGlass
+import surf.comma.android.ui.widget.afterFirstFrame
 import surf.comma.android.ui.widget.Notice
 import surf.comma.android.ui.widget.SurfaceLight
 import surf.comma.android.ui.widget.solidSurface
@@ -127,7 +129,7 @@ internal class MediaPickerSheet(
     private var closing = false
 
     private val root = activity.window.decorView as ViewGroup
-    private val layer = FrameLayout(activity)
+    private val layer = FrameLayout(activity).also { FrameScene.follow(it, FrameScene.PICKER) }
     private val scrim = View(activity)
     private val card = FrameLayout(activity)
     private val sheet = DragColumn(activity)
@@ -309,17 +311,12 @@ internal class MediaPickerSheet(
                 offset = (from.top - card.top).coerceIn(0f, card.height.toFloat())
             } else offset = card.height.toFloat()
             // The first frame with the glass is the slowest; the spring waits it out, or it would jump that far.
-            var risen = false
-            val rise = Runnable {
-                if (!risen && !removed && !closing) {
+            card.afterFirstFrame(RISE_WITHIN_MS) {
+                if (!removed && !closing) {
                     spring.animateTo(halfOffset)
                     growth.animateTo(1f)
                 }
-                risen = true
             }
-            card.viewTreeObserver.registerFrameCommitCallback(rise)
-            // A window that is not drawing yet commits no frame.
-            card.postDelayed(rise, RISE_WITHIN_MS)
         }
         refresh()
     }

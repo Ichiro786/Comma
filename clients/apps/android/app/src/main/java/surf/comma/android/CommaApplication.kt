@@ -5,6 +5,7 @@ import android.os.Process
 import android.util.Log
 import androidx.work.Configuration
 import surf.comma.android.chat.math.MathTypesetter
+import surf.comma.android.performance.FrameRecorder
 import surf.comma.android.settings.OpenActivities
 import surf.comma.android.settings.GlassStore
 import surf.comma.android.settings.TextSizeStore
@@ -23,6 +24,7 @@ open class CommaApplication : Application(), Configuration.Provider {
         // Before any screen reads a colour.
         AppAccent.install(this)
         OpenActivities.register(this)
+        FrameRecorder.install(this)
     }
 
     override val workManagerConfiguration: Configuration

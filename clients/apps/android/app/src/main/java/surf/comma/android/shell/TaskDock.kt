@@ -26,6 +26,7 @@ import surf.comma.android.auth.AuthGraph
 import surf.comma.android.chat.live.LiveChatScreen
 import surf.comma.android.labels.LabelDot
 import surf.comma.android.labels.TaskLabelsSheet
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.routines.ProviderMarks
 import surf.comma.android.tasks.TaskLabel
 import surf.comma.android.tasks.TaskStatusBucket
@@ -67,7 +68,7 @@ import kotlin.math.roundToInt
  * slides the sheet away. Another Task opened while one is docked takes over the same dock.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-class TaskDock(private val shell: Shell, private val onState: (open: Boolean, raised: Boolean) -> Unit) : FrameLayout(shell.activity) {
+class TaskDock(private val shell: Shell, onState: (open: Boolean, raised: Boolean) -> Unit) : FrameLayout(shell.activity) {
     private val activity = shell.activity
     private val store = shell.store
     private val theme = TaskTheme(activity)
@@ -166,6 +167,19 @@ class TaskDock(private val shell: Shell, private val onState: (open: Boolean, ra
         }
 
     val isOpen: Boolean get() = taskId != null
+
+    private val scene = FrameScene.Cover(FrameScene.TASK)
+    private var raised = false
+    private val onState = { open: Boolean, up: Boolean ->
+        raised = open && up
+        scene.set(raised)
+        onState(open, up)
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        scene.set(isVisible && raised)
+    }
 
     init {
         visibility = GONE

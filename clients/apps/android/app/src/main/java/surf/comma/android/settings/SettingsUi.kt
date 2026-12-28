@@ -282,7 +282,23 @@ internal class SettingsRow(context: Context, @DrawableRes icon: Int?, title: Cha
         value.maxWidth = if (described) (screen * DESCRIBED_VALUE_WIDTH).toInt() else screen / 2
     }
 
+    /** The title keeps its one line beside a long value, which gives way with an ellipsis; only a very long title wraps. */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (value.isVisible && !detail.isVisible && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            var room = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+            for (child in listOf(icon, chevron, value, trailing)) if (child.isVisible) {
+                val params = child.layoutParams as LayoutParams
+                room -= params.marginStart + params.marginEnd + maxOf(0, params.width)
+            }
+            val wanted = kotlin.math.ceil(title.paint.measureText(title.text.toString())).toInt() + 1
+            val most = (room - wanted).coerceIn((room * LEAST_VALUE_WIDTH).toInt().coerceAtLeast(0), context.resources.displayMetrics.widthPixels / 2)
+            if (value.maxWidth != most) value.maxWidth = most
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     private companion object {
+        const val LEAST_VALUE_WIDTH = 0.3f
         const val DETAIL_MAX_LINES = 3
         const val DESCRIBED_VALUE_WIDTH = 0.36f
     }

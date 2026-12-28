@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.dynamicanimation.animation.DynamicAnimation
 import surf.comma.android.R
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.ui.kit.selectionTick
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
@@ -156,6 +157,13 @@ internal class AttachMenuView(
     }
 
     /** Back into its page, hidden, with the plain card. */
+    private val scene = FrameScene.Cover(FrameScene.PLUS_MENU)
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        scene.set(isVisible)
+    }
+
     private fun lower() {
         val page = home ?: return
         home = null

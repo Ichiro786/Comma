@@ -73,17 +73,12 @@ internal class GlassMenuMorph(
         anchor.alpha = 0f
         attachFlush()
         update()
-        var begun = false
-        val begin = Runnable {
-            if (!begun && closed == null) {
+        list.afterFirstFrame(BEGIN_WITHIN_MS) {
+            if (closed == null) {
                 openTall.animateTo(1f)
                 openWide.animateTo(1f)
             }
-            begun = true
         }
-        list.viewTreeObserver.registerFrameCommitCallback(begin)
-        // A window that is not drawing yet commits no frame, and the menu must not wait for ever.
-        list.postDelayed(begin, BEGIN_WITHIN_MS)
     }
 
     private fun attachFlush() {
@@ -102,7 +97,9 @@ internal class GlassMenuMorph(
     }
 
     private fun scheduleUpdate() {
-        if (!listening || !ValueAnimator.areAnimatorsEnabled() || !list.isAttachedToWindow) {
+        // Back in the control, it goes at once: a window that draws no more frames would leave it over the page for ever.
+        val back = closed != null && tall <= THRESHOLD && wide <= THRESHOLD
+        if (back || !listening || !ValueAnimator.areAnimatorsEnabled() || !list.isAttachedToWindow) {
             dirty = false
             update()
             return

@@ -19,6 +19,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import surf.comma.android.R
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.ui.AppearanceStore
 
 /**
@@ -34,6 +35,7 @@ internal class SurfaceHost(
     private val keyboard: Boolean = false,
     /** In the page's window even without the glass, for a surface that has to sit beside something on the page. */
     always: Boolean = false,
+    scene: FrameScene = FrameScene.DIALOG,
 ) {
     interface Back {
         fun progressed(progress: Float, edge: Int)
@@ -66,19 +68,24 @@ internal class SurfaceHost(
 
     val isShowing: Boolean get() = dialog?.isShowing ?: (root.parent != null)
 
+    // Signing out can finish the activity while the exit is still playing; the dialog goes with it.
+    private val owner = (activity as? LifecycleOwner)?.lifecycle
+    private val end = object : DefaultLifecycleObserver {
+        override fun onDestroy(owner: LifecycleOwner) {
+            if (!isShowing) return
+            onDestroyed()
+            remove()
+        }
+    }
+
     init {
-        // Signing out can finish the activity while the exit is still playing; the dialog goes with it.
-        (activity as? LifecycleOwner)?.lifecycle?.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                if (!isShowing) return
-                onDestroyed()
-                remove()
-            }
-        })
+        FrameScene.follow(root, scene)
     }
 
     fun show() {
         if (activity.isFinishing || isShowing) return
+        // Only while it shows: the activity outlives every dialog over it, and would keep each one's views.
+        owner?.addObserver(end)
         if (dialog != null) return dialog.show()
         // The page under it is not there for the screen reader, as it is not for the finger.
         hidden = (0 until page.childCount).map { page.getChildAt(it) }.map { it to it.importantForAccessibility }
@@ -90,6 +97,7 @@ internal class SurfaceHost(
     }
 
     fun remove() {
+        owner?.removeObserver(end)
         dialog?.let { if (it.isShowing) it.dismiss(); return }
         pageBack.remove()
         page.removeView(root)

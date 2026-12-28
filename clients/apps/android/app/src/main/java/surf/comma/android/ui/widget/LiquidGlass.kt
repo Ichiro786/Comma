@@ -29,6 +29,7 @@ import androidx.annotation.ColorRes
 import androidx.core.graphics.withTranslation
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import surf.comma.android.R
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import kotlin.math.abs
@@ -2252,6 +2253,7 @@ internal class GlassMenuLayer private constructor(private val root: ViewGroup) :
     private var dispatcher: OnBackInvokedDispatcher? = null
 
     init {
+        FrameScene.follow(this, FrameScene.MENU)
         setOnClickListener { dismiss() }
         isFocusable = false
         clipChildren = false

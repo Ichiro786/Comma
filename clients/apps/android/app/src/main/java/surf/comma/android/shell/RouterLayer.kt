@@ -18,6 +18,7 @@ import androidx.activity.BackEventCompat
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import surf.comma.android.R
 import surf.comma.android.chat.live.LiveChatScreen
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.ui.kit.CornerRadii
 import surf.comma.android.ui.kit.dp
 import surf.comma.android.ui.theme.DesignMotion
@@ -207,7 +208,12 @@ internal class RouterLayer(
     }
 
     /** On screen and clipped to the shape for as long as it is not resting open. */
+    private val chatScene = FrameScene.Cover(FrameScene.CHAT)
+    private val zoomScene = FrameScene.Cover(FrameScene.CHAT_ZOOM)
+
     private fun begin() {
+        chatScene.set(true)
+        zoomScene.set(true)
         if (visibility != VISIBLE) {
             visibility = VISIBLE
             onShown?.invoke(true)
@@ -219,6 +225,8 @@ internal class RouterLayer(
 
     private fun settleIfDone() {
         if (springs.any { it.isRunning } || pull?.dragging == true || back != null) return
+        zoomScene.set(false)
+        chatScene.set(isOpen)
         if (isOpen) {
             // Resting open, the chat covers the layer: no clip, shadow or fill under it while it scrolls.
             clipToOutline = false
@@ -290,6 +298,8 @@ internal class RouterLayer(
         springs.forEach { it.cancel() }
         if (isOpen) jump(OPEN)
         settleIfDone()
+        zoomScene.set(false)
+        chatScene.set(false)
         super.onDetachedFromWindow()
     }
 

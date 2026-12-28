@@ -326,7 +326,9 @@ internal class RootPage(private val ctx: SettingsContext) : SettingsPage {
         workspaceRows += compute
         val debug = link(R.drawable.ic_settings_build, R.string.ds_debug, open { DebugPage(ctx) }).opens(DebugPage.KEY)
         debug.id = R.id.settings_debug
-        layout.section(SettingsSection(activity, activity.getString(R.string.ds_group_advanced)).add(routerKeys).add(devices).add(compute).add(debug))
+        val frames = link(R.drawable.ic_settings_sparkles, R.string.frames_title, open { FramesPage(ctx) }).opens(FramesPage.KEY)
+        frames.id = R.id.settings_frames
+        layout.section(SettingsSection(activity, activity.getString(R.string.ds_group_advanced)).add(routerKeys).add(devices).add(compute).add(debug).add(frames))
 
         developer = DeveloperSettings.section(ctx)?.also { layout.section(it.first) }?.second
 

@@ -31,6 +31,7 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import surf.comma.android.R
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.scroll.widget.LinearLayoutManager
 import surf.comma.android.scroll.widget.RecyclerView
 import surf.comma.android.tasks.list.searchField
@@ -109,7 +110,7 @@ class EmojiPanel(private val activity: ComponentActivity, private val anchor: Em
         override fun progressed(progress: Float, edge: Int) = motion.backProgressed(progress, edge)
         override fun cancelled() = motion.backCancelled()
         override fun invoked() = dismiss()
-    }, always = true)
+    }, always = true, scene = FrameScene.EMOJI)
     private val slide = DesignSpring(list, DynamicAnimation.TRANSLATION_X, SurfaceSpec.settle)
     private val tones = Tones()
     private var place = RectF()

@@ -1,0 +1,8 @@
+# Compiled ahead of time instead of interpreted on first use: the app's own code, its list and the coroutines it runs
+# on. The first opening of a menu, a sheet or the chat after an install or an update then costs what the tenth does.
+# Written by hand (wildcards), not recorded; R8 maps the names when it builds the release.
+HSPLsurf/comma/android/**->**(**)**
+Lsurf/comma/android/**;
+HSPLcom/facebook/hermes/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLandroidx/dynamicanimation/**->**(**)**

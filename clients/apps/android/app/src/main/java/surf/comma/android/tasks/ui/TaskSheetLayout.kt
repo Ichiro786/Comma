@@ -19,6 +19,7 @@ import androidx.dynamicanimation.animation.FloatPropertyCompat
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.SurfaceSpec
@@ -171,6 +172,13 @@ class TaskSheetLayout(
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         // A body set after the window dispatched its insets would otherwise never get them.
         ViewCompat.requestApplyInsets(content)
+    }
+
+    private val scene = FrameScene.Cover(FrameScene.DIALOG)
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        scene.set(isVisible)
     }
 
     fun open() {
