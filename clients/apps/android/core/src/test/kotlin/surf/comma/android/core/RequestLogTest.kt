@@ -65,7 +65,9 @@ class RequestLogTest {
             slow.ask()
         }
         // Something that answers a secure request in plain text: the handshake fails.
-        java.net.ServerSocket(0).use { plain ->
+        // One literal address: a name with two would be tried twice, and this server answers only once.
+        val loopback = java.net.InetAddress.getByName("127.0.0.1")
+        java.net.ServerSocket(0, 1, loopback).use { plain ->
             kotlin.concurrent.thread {
                 runCatching {
                     plain.accept().use {
@@ -77,14 +79,14 @@ class RequestLogTest {
                     }
                 }
             }
-            host("https://localhost:${plain.localPort}").also { it.requests.onFailure = failures::add }.ask()
+            host("https://127.0.0.1:${plain.localPort}").also { it.requests.onFailure = failures::add }.ask()
         }
-        val closed = java.net.ServerSocket(0).use { it.localPort }
-        host("http://localhost:$closed").also { it.requests.onFailure = failures::add }.ask()
+        val closed = java.net.ServerSocket(0, 1, loopback).use { it.localPort }
+        host("http://127.0.0.1:$closed").also { it.requests.onFailure = failures::add }.ask()
         assertEquals(3, failures.size)
         assertTrue(failures.all { it.status == null })
         assertTrue(failures[0].failure is java.io.InterruptedIOException)
-        assertTrue(failures[1].failure is javax.net.ssl.SSLException)
+        assertTrue("${failures[1].failure}", failures[1].failure is javax.net.ssl.SSLException)
         assertTrue(failures[2].failure is java.net.ConnectException)
     }
 }
