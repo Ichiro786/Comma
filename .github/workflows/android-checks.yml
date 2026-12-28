@@ -49,8 +49,8 @@ jobs:
         working-directory: clients
         run: npx vitest run packages/core/test packages/chat-contract
       - name: Types
-        working-directory: clients/packages/core
-        run: npx tsc --noEmit -p .
+        working-directory: clients
+        run: node scripts/tsgo.ts --typecheck packages/core
       - name: Design foundation
         working-directory: clients
         run: pnpm check:foundation
