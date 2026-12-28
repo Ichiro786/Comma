@@ -69,8 +69,11 @@ class RequestLogTest {
             kotlin.concurrent.thread {
                 runCatching {
                     plain.accept().use {
-                        it.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n".toByteArray())
+                        // The hello is read first, and the connection stays until the client leaves: an early close
+                        // would reach the client as a reset before it read the answer.
                         it.getInputStream().read(ByteArray(4_096))
+                        it.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n".toByteArray())
+                        while (it.getInputStream().read(ByteArray(4_096)) >= 0) Unit
                     }
                 }
             }
