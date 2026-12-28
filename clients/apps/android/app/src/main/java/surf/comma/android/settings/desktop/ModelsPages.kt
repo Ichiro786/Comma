@@ -22,6 +22,9 @@ internal class ModelsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.ds
     private val defaults = SettingsSection(activity, activity.getString(R.string.ds_models_defaults)).add(router).add(tasks)
         .footer(activity.getString(R.string.ds_models_defaults_footer))
     private val accounts = SettingsSection(activity, activity.getString(R.string.ds_models_accounts))
+    private val google = activity.linkRow(activity.getString(R.string.ds_google)) { model?.let { ctx.open(GooglePage(ctx, it)) } }
+        .detail(activity.getString(R.string.ds_google_detail))
+    private val providers = android.widget.LinearLayout(activity).apply { orientation = android.widget.LinearLayout.VERTICAL }
     private val more = activity.actionRow(activity.getString(R.string.ds_load_more)) { scope?.launch("models.moreProfiles") }
     private val add = activity.actionRow(activity.getString(R.string.ds_models_add_account)) {
         model?.let { ctx.open(AddModelAccountPage(ctx, it)) }
@@ -32,6 +35,7 @@ internal class ModelsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.ds
     init {
         layout.section(defaults, top = 0)
         layout.section(fallback)
+        layout.section(providers, top = 0)
         layout.section(accounts)
         model?.signIns = PendingSignIns.of(activity)
         model?.follow()
@@ -53,16 +57,16 @@ internal class ModelsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.ds
             }
         }
         // A provider's accounts stand together, in the order they were added.
-        model.profiles.sortedBy { model.providerName(it.string("source").orEmpty()) }.forEach { profile ->
-            val id = profile.string("id") ?: return@forEach
-            rows += activity.linkRow(model.profileName(profile), activity.accountStatus(profile)) {
-                ctx.open(ModelAccountPage(ctx, model, id))
-            }.detail(model.providerName(profile.string("source").orEmpty()))
+        providers.removeAllViews()
+        model.profiles.groupBy { model.providerName(it.string("source").orEmpty()) }.toSortedMap().forEach { (name, of) ->
+            providers.addView(SettingsSection(activity, name).fill(of.mapNotNull { activity.accountRow(ctx, model, it) }),
+                android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = activity.dp(24) })
         }
         if (model.loaded && model.profiles.isEmpty()) rows += activity.infoRow(activity.getString(R.string.ds_models_no_accounts))
         if (model.moreProfiles) rows += more
         add.isEnabled = model.presets.isNotEmpty()
         rows += add
+        rows += google
         accounts.fill(rows)
     }
 
@@ -79,6 +83,14 @@ internal class ModelsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.ds
     }
 
     companion object { const val KEY = "models" }
+}
+
+/** An account in a list of its provider's: its name, what stops it or what is left, and what it is used for. */
+internal fun android.content.Context.accountRow(ctx: SettingsContext, model: ModelsModel, profile: JSONObject): SettingsRow? {
+    val id = profile.string("id") ?: return null
+    val uses = listOfNotNull(R.string.ds_models_for_chat.takeIf { model.routerSelection.profile == id }, R.string.ds_models_for_tasks.takeIf { model.taskSelection.profile == id })
+    return linkRow(model.profileName(profile), accountStatus(profile)) { ctx.open(ModelAccountPage(ctx, model, id)) }
+        .detail(uses.joinToString(" · ") { getString(it) }.ifEmpty { profile.string("email") ?: profile.string("key_hint") })
 }
 
 /** What stops an account, or how much of its plan is left. */
@@ -166,6 +178,9 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
     private val saveName = activity.actionRow(activity.getString(R.string.ds_save_name)) {
         scope?.launch("models.updateProfile", json("profile" to profileId, "name" to name.trim()))
     }
+    private val uses = SettingsSection(activity, activity.getString(R.string.ds_models_for)).footer(activity.getString(R.string.ds_models_for_footer))
+    private val chatUse = SettingsRow(activity, null, activity.getString(R.string.ds_models_for_chat))
+    private val taskUse = SettingsRow(activity, null, activity.getString(R.string.ds_models_for_tasks))
     private val usage = SettingsSection(activity, activity.getString(R.string.ds_usage))
     private val refreshUsage = activity.actionRow(activity.getString(R.string.ds_models_refresh_usage)) {
         scope?.launch("models.refreshQuota", json("profile" to profileId))
@@ -188,6 +203,7 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
     init {
         nameField.setText(profile?.string("name").orEmpty())
         layout.section(info, top = 0)
+        layout.section(uses)
         layout.section(usage)
         layout.section(keySection)
         layout.section(remove)
@@ -198,7 +214,7 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
     override fun render() {
         super.render()
         val profile = profile
-        listOf(info, usage, keySection, remove).forEach { it.isVisible = profile != null }
+        listOf(info, uses, usage, keySection, remove).forEach { it.isVisible = profile != null }
         if (profile == null) return
         val rows = mutableListOf<android.view.View>(activity.infoRow(activity.getString(R.string.ds_models_provider), model.providerName(profile.string("source").orEmpty())))
         profile.string("email")?.let { rows += activity.infoRow(activity.getString(R.string.settings_email), it) }
@@ -214,6 +230,7 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
         saveName.isEnabled = name.isNotBlank()
         rows += listOf(enabled.row, nameField, saveName)
         info.fill(rows)
+        renderUses(profile)
         if (profile.optBoolean("subscription")) {
             keySection.isVisible = false
             usage.fill(profile.objects("meters").map { meter ->
@@ -231,6 +248,28 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
             keySection.fill(listOfNotNull(profile.string("key_hint")?.let { activity.infoRow(activity.getString(R.string.ds_models_current_key), it) },
                 keyField, replaceKey))
         }
+    }
+
+    /** Where this account is used: a model it serves for the main chat or new Tasks, or none. */
+    private fun renderUses(profile: JSONObject) {
+        val served = model.models.filter { it.listed && profileId in it.serving }.sortedBy { it.name }
+        uses.isVisible = served.isNotEmpty() && ModelAccounts.state(profile) != AccountState.SIGN_IN_AGAIN
+        listOf(chatUse to false, taskUse to true).forEach { (row, task) ->
+            val selection = model.selection(task)
+            val used = selection.model?.takeIf { selection.profile == profileId }
+            row.value(used?.let { model.title(selection) } ?: activity.getString(R.string.ds_models_not_used), chevron = true)
+            row.choices(listOf<Pair<String, CharSequence>>("" to activity.getString(R.string.ds_models_not_used)) + served.map { it.id to it.name },
+                used.orEmpty()) { id ->
+                // Off leaves the model as it is and lets the server choose among its accounts again.
+                val next = if (id.isEmpty()) selection.copy(profile = null) else if (id == selection.model) selection.copy(profile = profileId)
+                    else selection.withModel(id).copy(profile = profileId)
+                if (id.isNotEmpty() || used != null) launch {
+                    // An API key is a paid account: choosing it by name is the consent to use it.
+                    model.saveSelection(if (id.isNotEmpty() && !profile.optBoolean("subscription")) next.copy(allowPaid = true) else next, task)
+                }
+            }
+        }
+        uses.fill(listOf(chatUse, taskUse))
     }
 
     private fun creditRows(profile: JSONObject, quota: JSONObject?): List<android.view.View> {
@@ -271,12 +310,13 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
 
 /**
  * Adds a model account: a subscription signed in through the browser (a device code or a pasted code), or an API
- * key. [renewing] signs an existing subscription account in again; [resuming] goes on with a sign-in that was left. Keys stay in the form until it is sent or closed.
+ * key. [provider] is chosen already when it says one. [renewing] signs an existing subscription account in again; [resuming] goes on with a sign-in that was left. Keys stay in the form until it is sent or closed.
  */
 internal class AddModelAccountPage(ctx: SettingsContext, private val model: ModelsModel, private val renewing: JSONObject? = null,
-                                   resuming: PendingSignIn? = null) :
+                                   resuming: PendingSignIn? = null, provider: String? = null) :
     WorkspacePage(ctx, R.string.ds_models_add_account, "models.add", model.scope) {
-    private var presetId = renewing?.let { old -> model.presets.firstOrNull { it.string("subscriptionSource") == old.string("source") }?.string("id") }.orEmpty()
+    private var presetId = renewing?.let { old -> model.presets.firstOrNull { it.string("subscriptionSource") == old.string("source") }?.string("id") }
+        ?: provider.orEmpty()
     private val preset get() = model.presets.firstOrNull { it.string("id") == presetId }
     private val needsEndpoint get() = preset?.optBoolean("baseUrl") == true || preset?.optJSONObject("discover") != null
     private val signIns = PendingSignIns.of(activity)

@@ -108,6 +108,67 @@ class ModelAccountsTest {
         shot(page, "models-page")
     }
 
+    private fun gemini(id: String, name: String) = json("id" to id, "source" to "google", "name" to name, "key_hint" to "…$id", "status" to "ok",
+        "version" to "v1", "disabled" to false, "subscription" to false)
+
+    private fun google(vararg profiles: JSONObject, task: JSONObject = json("kind" to "builtin")): JSONObject = models(profiles.toList()).apply {
+        getJSONObject("catalog").getJSONObject("sources").put("google", json("name" to "Google"))
+        getJSONArray("presets").put(json("id" to "google", "keySource" to "google"))
+        getJSONArray("models").put(json("id" to "gemini-pro", "name" to "Gemini Pro", "vendor" to "Google", "serving" to JSONArray(profiles.map { it.getString("id") })))
+        getJSONObject("agents").put("task_model", json("selection" to task))
+    }
+
+    @Test fun `several Gemini accounts stand together, and one more goes in by key and name`() {
+        h.core.publish("models", google(gemini("g1", "Personal"), gemini("g2", "Work"), task = json("kind" to "catalog", "model" to "gemini-pro", "profile_id" to "g2")))
+        h.core.publish("stations", json("stations" to JSONArray()
+            .put(json("id" to "st1", "name" to "Studio", "link" to json("state" to "online")))
+            .put(json("id" to "st2", "name" to "Laptop", "link" to json("state" to "online")))
+            .put(json("id" to "st3", "name" to "Old PC", "link" to json("state" to "offline")))))
+        h.core.on("stations.profiles") {
+            if (it.getString("station") == "st1") JSONArray().put(json("id" to "p", "name" to "Antigravity", "runtimes" to JSONArray(listOf("agy")), "models" to JSONArray(listOf("a", "b"))))
+            else JSONArray().put(json("id" to "q", "name" to "Codex", "runtimes" to JSONArray(listOf("codex"))))
+        }
+        val opened = mutableListOf<surf.comma.android.settings.SettingsPage>()
+        val context = object : surf.comma.android.settings.SettingsContext by desktopContext(activity, h) {
+            override fun open(page: surf.comma.android.settings.SettingsPage) { opened += page }
+        }
+        val model = ModelsModel(h.scope).apply { follow() }
+        val page = show(GooglePage(context, model).view)
+        val shown = texts(page)
+        assertTrue(shown.toString(), shown.containsAll(listOf("Personal", "Work", "New tasks", "Studio", "Ready", "2 models", "Laptop", "Not signed in", "Old PC", "Offline")))
+        assertEquals("only computers that answer are asked", setOf("st1", "st2"), h.core.called("stations.profiles").map { it.getString("station") }.toSet())
+        // Presence that changes does not ask them all again.
+        h.core.publish("stations", json("stations" to JSONArray().put(json("id" to "st1", "name" to "Studio", "link" to json("state" to "online")))))
+        settle()
+        assertEquals(2, h.core.called("stations.profiles").size)
+        shot(page, "google-page")
+
+        tap(page, "Add Gemini account")
+        val form = show(opened.last().view)
+        fun fields(v: View): List<EditText> = if (v is EditText) listOf(v) else if (v is ViewGroup) (0 until v.childCount).flatMap { fields(v.getChildAt(it)) } else emptyList()
+        val (name, key) = fields(form).filter { it.isShown }
+        name.setText("Third")
+        key.setText("test-key")
+        tap(form, "Connect account")
+        val sent = h.core.called("models.createProfile").single()
+        assertEquals("google", sent.getString("source"))
+        assertEquals("Third", sent.getString("name"))
+        assertEquals("the key leaves the form", "", key.text.toString())
+    }
+
+    @Test fun `an account is put to use from its own page`() {
+        h.core.publish("models", google(gemini("g1", "Personal"), gemini("g2", "Work")))
+        val model = ModelsModel(h.scope).apply { follow() }
+        val page = show(ModelAccountPage(desktopContext(activity, h), model, "g1").view)
+        shot(page, "google-account")
+        tap(page, "Main chat")
+        tap(activity.window.decorView, "Gemini Pro")
+        val sent = h.core.called("models.setAgentModel").single().getJSONObject("selection")
+        assertEquals("g1", sent.getString("profile_id"))
+        assertEquals("gemini-pro", sent.getString("model"))
+        assertTrue("a paid account was chosen by name", sent.getBoolean("allow_paid"))
+    }
+
     @Test fun `an account that ran out is replaced only when the person says so`() {
         h.core.publish("models", models(listOf(plan("a", "Work", 0), plan("b", "Home", 30), plan("c", "Spare", 90)),
             json("kind" to "catalog", "model" to "gpt-5", "reasoning_effort" to "high", "profile_id" to "a")))
