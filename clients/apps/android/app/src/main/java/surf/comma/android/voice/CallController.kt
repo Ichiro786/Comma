@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import surf.comma.android.server.Servers
 
 data class CallControllerState(
     /** Process-local call identity, distinct from the transport's credential retry generation. */
@@ -40,7 +41,7 @@ data class CallCaption(val fromUser: Boolean, val text: String) {
 class CallController private constructor(private val app: Context) {
     private val lock = Any()
     private val guard = CallSingleFlight(SystemClock.elapsedRealtimeNanos())
-    private val prefs = app.getSharedPreferences("voice_call_lifecycle", Context.MODE_PRIVATE)
+    private val prefs = Servers.preferences(app, "voice_call_lifecycle")
     private val mutableState = MutableStateFlow(recover())
     val state = mutableState.asStateFlow()
     private var commands: ((Command) -> Unit)? = null

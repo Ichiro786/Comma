@@ -107,6 +107,8 @@
             android:theme="@style/Theme.Chat.Tasks" />
         <activity android:name=".settings.SettingsActivity" android:exported="false"
             android:windowSoftInputMode="adjustNothing" android:theme="@style/Theme.Comma.Settings" />
+        <activity android:name=".server.ServerActivity" android:exported="false"
+            android:windowSoftInputMode="adjustNothing" android:theme="@style/Theme.Comma.Settings" />
         <service android:name=".notify.ReplyReceiverService" android:exported="false"
             android:foregroundServiceType="dataSync" />
         <service android:name=".voice.CallService" android:exported="false"

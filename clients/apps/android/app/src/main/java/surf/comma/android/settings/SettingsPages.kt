@@ -14,6 +14,8 @@ import surf.comma.android.AppVersion
 import surf.comma.android.R
 import surf.comma.android.media.picker.MediaPickerChoice
 import surf.comma.android.auth.AuthState
+import surf.comma.android.server.ServerPage
+import surf.comma.android.server.Servers
 import surf.comma.android.settings.devices.HomeDevices
 import surf.comma.android.ui.Appearance
 import surf.comma.android.ui.theme.DesignFonts
@@ -52,8 +54,6 @@ internal interface SettingsContext {
 
     /** A new page's view of the signed-in account and Workspace; null while there is none. */
     fun workspaceScope(): surf.comma.android.settings.desktop.WorkspaceScope? = null
-    /** The API's host, which names the environment to channel connections. */
-    val apiHost: String get() = ""
     /** Opens a Task over the app, as a Task card does. */
     fun openTask(id: String) {}
     /** Shows the Router chat. */
@@ -291,6 +291,9 @@ internal class RootPage(private val ctx: SettingsContext) : SettingsPage {
 
         val voice = link(R.drawable.ic_settings_info, R.string.ds_voice, open { surf.comma.android.settings.desktop.VoiceSettingsPage(ctx) }).opens(surf.comma.android.settings.desktop.VoiceSettingsPage.KEY)
         workspaceRows += voice
+        val server = link(R.drawable.ic_settings_backend, R.string.server_title, open { ServerPage(ctx) }).opens(ServerPage.KEY)
+            .value(Servers.current(activity).host, chevron = true)
+        server.id = R.id.settings_server
         val version = SettingsRow(activity, R.drawable.ic_settings_info, activity.getString(R.string.settings_version))
             .value(AppVersion.of(activity).let { activity.getString(R.string.settings_version_value, it.name, it.code) })
         version.id = R.id.settings_version
@@ -298,7 +301,7 @@ internal class RootPage(private val ctx: SettingsContext) : SettingsPage {
             .value(null, chevron = true).onClick { ctx.openFromList(LicensesPage(ctx)) }
         licenses.id = R.id.settings_licenses
         licenses.opens(LicensesPage.KEY)
-        layout.section(SettingsSection(activity, activity.getString(R.string.ds_group_system)).add(voice).add(version).add(licenses))
+        layout.section(SettingsSection(activity, activity.getString(R.string.ds_group_system)).add(server).add(voice).add(version).add(licenses))
 
         val archived = SettingsRow(activity, R.drawable.ic_list_archive, activity.getString(R.string.ds_archived_tasks)).value(null, chevron = true)
             .onClick {
@@ -556,7 +559,8 @@ internal class ProfilePage(private val ctx: SettingsContext) : SettingsPage {
     /** Says what changes and what stays, then mails a code to the current email. */
     private fun confirmEmailChange() {
         ConfirmDialog(activity, activity.getString(R.string.settings_change_email),
-            activity.getString(R.string.settings_change_email_message, ctx.email()),
+            activity.getString(R.string.settings_change_email_message, ctx.email(),
+                activity.getString(if (Servers.current(activity).custom) R.string.server_owner else R.string.settings_support_address)),
             activity.getString(R.string.settings_change_email_send_code), destructive = false) {
             activity.lifecycleScope.launch { emailChangeStep(ctx.account.requestEmailChange()) }
         }.show()

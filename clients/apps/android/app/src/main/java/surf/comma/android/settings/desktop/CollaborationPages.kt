@@ -1,7 +1,6 @@
 package surf.comma.android.settings.desktop
 
 import android.icu.text.BreakIterator
-import android.net.Uri
 import android.text.InputType
 import android.text.TextUtils
 import android.text.format.DateUtils
@@ -12,13 +11,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.view.isVisible
 import org.json.JSONObject
-import surf.comma.android.BuildConfig
 import surf.comma.android.R
 import surf.comma.android.core.CoreError
-import surf.comma.android.miniapps.MiniAppLinks
 import surf.comma.android.chat.render.BubbleDrawable
 import surf.comma.android.chat.render.BubbleTail
 import surf.comma.android.people.PersonAvatarView
+import surf.comma.android.server.Servers
 import surf.comma.android.settings.ConfirmDialog
 import surf.comma.android.settings.FieldDialog
 import surf.comma.android.settings.PressFeedback
@@ -278,10 +276,10 @@ internal class TaskRequestsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.str
                         destructive = true) { model.scope.launch("taskRequests.unlinkCft", json("org" to org), workspaceParameter = false) }.show()
                 })
         }.ifEmpty { listOf(activity.infoRow(activity.getString(R.string.cft_link_empty))) }
-        val webHost = MiniAppLinks.webHost(Uri.parse(BuildConfig.BACKEND_BASE_URL))
-        cftLinks.fill(organizationRows + listOfNotNull(webHost?.let { host ->
+        val web = Servers.current(activity).web
+        cftLinks.fill(organizationRows + listOfNotNull(web?.let {
             activity.linkRow(activity.getString(R.string.cft_link_start)) {
-                activity.openLink("https://$host/#/settings?category=task-requests")
+                activity.openLink("$web/#/settings?category=task-requests")
             }
         }))
         val linkRows = model.rows("links").map { account ->

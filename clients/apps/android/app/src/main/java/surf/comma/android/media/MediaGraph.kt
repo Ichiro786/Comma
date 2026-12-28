@@ -7,11 +7,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import surf.comma.android.BuildConfig
 import surf.comma.android.auth.AuthGraph
 import surf.comma.android.core.CoreApi
 import surf.comma.android.auth.AuthRepository
 import surf.comma.android.auth.AuthState
+import surf.comma.android.server.Servers
 import surf.comma.android.ui.Background
 import java.io.File
 
@@ -30,12 +30,12 @@ class MediaComponents internal constructor(
     downloaded: (String) -> File?,
 ) {
     private val app = context.applicationContext
-    val storage = MediaAccountStorage(File(app.cacheDir, "media-accounts"))
+    val storage = MediaAccountStorage(File(Servers.cache(app), "media-accounts"))
     val http: AuthorizedHttp = AuthMediaHttp(auth, baseUrl, storage, scope)
     val files = MediaFileStore(http, core, downloaded, scope)
     val gallery = GallerySaver(app.contentResolver)
-    private val coverDirectory = File(app.cacheDir, "video-covers")
-    private val imageDirectory = File(app.cacheDir, "message-images")
+    private val coverDirectory = File(Servers.cache(app), "video-covers")
+    private val imageDirectory = File(Servers.cache(app), "message-images")
     private val opening = Mutex()
     @Volatile private var images: MediaImageLoader? = null
     @Volatile private var covers: VideoCovers? = null
@@ -69,13 +69,13 @@ class MediaComponents internal constructor(
 
     /** Video cover extraction and the remembered video sizes. */
     suspend fun covers(): VideoCovers = covers ?: opening.withLock {
-        covers ?: VideoCovers(AspectRatioCache.open(File(app.cacheDir, VIDEO_SIZES)), coverDirectory).also { covers = it }
+        covers ?: VideoCovers(AspectRatioCache.open(File(Servers.cache(app), VIDEO_SIZES)), coverDirectory).also { covers = it }
     }
 
     private suspend fun clearCovers() {
         covers?.clear() ?: run {
             coverDirectory.deleteRecursively()
-            File(app.cacheDir, VIDEO_SIZES).delete()
+            File(Servers.cache(app), VIDEO_SIZES).delete()
         }
     }
 
@@ -87,7 +87,7 @@ object MediaGraph {
     @Volatile private var instance: MediaComponents? = null
 
     fun get(context: Context): MediaComponents = instance ?: synchronized(this) {
-        instance ?: MediaComponents(context, AuthGraph.get(context), AuthGraph.core(context), BuildConfig.BACKEND_BASE_URL, scope,
+        instance ?: MediaComponents(context, AuthGraph.get(context), AuthGraph.core(context), Servers.current(context).api, scope,
             AuthGraph::downloaded).also { instance = it }
     }
 }

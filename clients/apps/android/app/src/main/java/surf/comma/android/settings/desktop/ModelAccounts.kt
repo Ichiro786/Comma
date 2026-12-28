@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONObject
 import surf.comma.android.core.CoreError
+import surf.comma.android.server.Servers
 import java.time.Instant
 
 /** Whether requests can run on a model account now, and if not, what stops them. */
@@ -78,7 +79,7 @@ internal class PendingSignIns(private val preferences: SharedPreferences, privat
     private fun key(scope: WorkspaceScope) = "${scope.session.accountId}/${scope.workspaceId}"
 
     companion object {
-        fun of(context: Context) = PendingSignIns(context.getSharedPreferences("model_sign_ins", Context.MODE_PRIVATE))
+        fun of(context: Context) = PendingSignIns(Servers.preferences(context, "model_sign_ins"))
 
         /** Whether [error] ended the sign-in itself, rather than only one try to ask about it. */
         fun ended(error: Exception): Boolean {
@@ -103,6 +104,6 @@ internal class ModelFavourites(private val preferences: SharedPreferences, priva
 
     companion object {
         fun of(context: Context, account: String) =
-            ModelFavourites(context.getSharedPreferences("model_favourites", Context.MODE_PRIVATE), account)
+            ModelFavourites(Servers.preferences(context, "model_favourites"), account)
     }
 }

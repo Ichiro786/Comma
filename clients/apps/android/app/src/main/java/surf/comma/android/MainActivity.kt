@@ -31,6 +31,7 @@ import surf.comma.android.chat.live.AgentLocationAnswers
 import surf.comma.android.chat.live.LocationSharing
 import surf.comma.android.chat.data.ConversationSourceFactory
 import surf.comma.android.chat.live.ChatGraph
+import surf.comma.android.server.Servers
 import surf.comma.android.shell.AppShell
 import surf.comma.android.chat.live.ChatNavigation
 import surf.comma.android.chat.live.ChatNavigator
@@ -197,8 +198,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A public Mini App link opens its Shared app page (after sign-in when needed). A link of another environment gets
-     * an error, never the other environment.
+     * A public Mini App link opens its Shared app page (after sign-in when needed). A link of another server gets
+     * an error, never the other server.
      */
     private fun openLink(intent: Intent?) {
         val url = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
@@ -207,10 +208,12 @@ class MainActivity : ComponentActivity() {
         surf.comma.android.tasks.TaskDeepLinks.parse(url, BuildConfig.APP_URL_SCHEME)?.let {
             return shell.openTaskLink(it)
         }
-        val api = android.net.Uri.parse(BuildConfig.BACKEND_BASE_URL)
+        val server = Servers.current(this)
         val store = surf.comma.android.workspace.WorkspaceGraph.get(this)
-        MiniAppLinks.sharedToken(url, api)?.let { return shell.openMiniAppLink(it) }
-        if (MiniAppLinks.isClaimed(url)) store.showToast(getString(R.string.mini_apps_link_invalid), error = true)
+        MiniAppLinks.sharedToken(url, server.web)?.let { return shell.openMiniAppLink(it) }
+        if (server.custom && MiniAppLinks.isClaimed(url, Servers.builtIn.web)) {
+            store.showToast(getString(R.string.server_link_elsewhere, Servers.builtIn.host, server.host), error = true)
+        } else if (MiniAppLinks.isClaimed(url, server.web)) store.showToast(getString(R.string.mini_apps_link_invalid), error = true)
     }
 
     /** The call notification opens the call page; it never starts a call. */

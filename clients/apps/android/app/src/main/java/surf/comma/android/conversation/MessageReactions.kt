@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import surf.comma.android.server.Servers
 
 /** The account's reaction to one message: [emoji] now, and [told], what the Agent last heard of it. */
 data class MessageReaction(
@@ -28,7 +29,7 @@ data class MessageReaction(
  */
 class MessageReactions(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(
-        context.applicationContext.getSharedPreferences("message_reactions", Context.MODE_PRIVATE))
+        Servers.preferences(context, "message_reactions"))
 
     private val mutableVersion = MutableStateFlow(0)
     /** Moves on with every change. */

@@ -9,6 +9,7 @@ import surf.comma.android.chat.live.rowId
 import surf.comma.android.chat.model.ChatMessage
 import surf.comma.android.chat.model.ChatRole
 import surf.comma.android.chat.model.TimelineBlockKinds
+import surf.comma.android.server.Servers
 import surf.comma.android.voice.CallControllerState
 
 /** One finished call in a conversation: when it ended (wall clock, ms) and how long it lasted. */
@@ -19,7 +20,7 @@ data class CallRecord(val callId: Long, val endedAtMillis: Long, val seconds: Lo
  * call yet, so the record is not part of the conversation and other devices do not see it.
  */
 class CallLogStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("voice_call_log", Context.MODE_PRIVATE)
+    private val prefs = Servers.preferences(context, "voice_call_log")
 
     fun records(conversationId: String): List<CallRecord> {
         val raw = prefs.getString(conversationId, null) ?: return emptyList()

@@ -9,6 +9,8 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import com.google.android.material.button.MaterialButton
 import surf.comma.android.R
+import surf.comma.android.server.ServerActivity
+import surf.comma.android.server.Servers
 import surf.comma.android.ui.composer.ButtonScale
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignTypography
@@ -69,6 +71,23 @@ internal class ConnectionErrorView(context: Context) : FrameLayout(context) {
         setPadding(dp(16), 0, dp(16), 0)
         setOnClickListener { onSwitchAccount() }
     }
+    /** Says which server did not answer, and leads to the page where another can be chosen. */
+    private val server = SpringButton(context).apply {
+        id = R.id.connection_error_server
+        isAllCaps = false
+        DesignTypography.applyTo(this, DesignTypography.Level.SMALL, DesignFonts.medium)
+        text = context.getString(R.string.server_entry, Servers.current(context).host)
+        setTextColor(context.getColor(R.color.token_text_tertiary))
+        backgroundTintList = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+        stateListAnimator = null
+        elevation = 0f
+        insetTop = 0
+        insetBottom = 0
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        setPadding(dp(16), 0, dp(16), 0)
+        setOnClickListener { ServerActivity.start(context) }
+    }
 
     init {
         id = R.id.connection_error_page
@@ -89,6 +108,7 @@ internal class ConnectionErrorView(context: Context) : FrameLayout(context) {
             })
         }, column.row(28))
         column.addView(secondary, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+        column.addView(server, LinearLayout.LayoutParams(-2, -2))
         addView(column.scrolling(), LayoutParams(-1, -1))
     }
 

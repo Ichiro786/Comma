@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -231,13 +232,15 @@ class MiniAppSessionTest {
     }
 
     @Test
-    fun linksOpenOnlyInTheirOwnEnvironment() {
-        val staging = Uri.parse("https://salix-staging.comma.surf")
+    fun linksOpenOnlyOnTheServerTheyBelongTo() {
+        val staging = "https://app-staging.comma.surf"
         val token = "A".repeat(43)
         assertEquals(token, MiniAppLinks.sharedToken(Uri.parse("https://app-staging.comma.surf/a/$token"), staging))
         assertNull(MiniAppLinks.sharedToken(Uri.parse("https://app.comma.surf/a/$token"), staging))
         assertNull(MiniAppLinks.sharedToken(Uri.parse("https://app-staging.comma.surf/a/short"), staging))
-        assertTrue(MiniAppLinks.isClaimed(Uri.parse("https://app.comma.surf/a/$token")))
-        assertNull(MiniAppLinks.sharedToken(Uri.parse("https://app.comma.surf/a/$token"), Uri.parse("http://10.0.2.2:8787")))
+        assertTrue(MiniAppLinks.isClaimed(Uri.parse("https://app.comma.surf/a/$token"), "https://app.comma.surf"))
+        assertFalse(MiniAppLinks.isClaimed(Uri.parse("https://app.comma.surf/a/$token"), staging, null))
+        assertNull(MiniAppLinks.sharedToken(Uri.parse("https://app.comma.surf/a/$token"), null))
+        assertEquals(token, MiniAppLinks.sharedToken(Uri.parse("https://comma.example.org/a/$token"), "https://comma.example.org"))
     }
 }

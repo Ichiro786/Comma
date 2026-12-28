@@ -13,7 +13,7 @@ internal object DeveloperSettings {
     fun section(ctx: SettingsContext): Pair<View, () -> Unit> {
         val activity = ctx.activity
         val backend = SettingsRow(activity, R.drawable.ic_settings_backend, activity.getString(R.string.settings_developer_backend))
-            .value(BuildConfig.BACKEND_BASE_URL.ifBlank { activity.getString(R.string.settings_developer_unset) })
+            .value(surf.comma.android.server.Servers.current(activity).api.ifBlank { activity.getString(R.string.settings_developer_unset) })
         val build = SettingsRow(activity, R.drawable.ic_settings_build, activity.getString(R.string.settings_developer_build))
             .value("${BuildConfig.FLAVOR} · ${BuildConfig.BUILD_TYPE}")
         val generation = SettingsRow(activity, R.drawable.ic_settings_session, activity.getString(R.string.settings_developer_generation))

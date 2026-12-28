@@ -20,7 +20,10 @@ class FrameRecorderTest {
     private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get().apply { setTheme(R.style.Theme_Chat) }
     private fun ms(value: Double) = (value * 1_000_000).toLong()
 
-    @Before fun start() = FrameRecorder.clear()
+    @Before fun start() {
+        FrameRecorder.clear()
+        FrameScene.reset()
+    }
 
     @After fun stop() {
         FrameRecorder.set(false, activity)

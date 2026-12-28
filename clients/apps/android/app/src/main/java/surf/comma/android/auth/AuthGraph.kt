@@ -3,7 +3,6 @@ package surf.comma.android.auth
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import surf.comma.android.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +19,7 @@ import surf.comma.android.core.Sealer
 import surf.comma.android.core.SessionCustody
 import surf.comma.android.core.SessionLease
 import surf.comma.android.core.StoredCredential
+import surf.comma.android.server.Servers
 import surf.comma.android.voice.EncryptedVoiceKeyStore
 
 private class CredentialSealer(private val cipher: SessionCipher) : Sealer {
@@ -66,9 +66,9 @@ object AuthGraph {
     }
 
     private fun create(context: Context): AuthRepository {
-        val root = context.noBackupFilesDir
+        val root = Servers.noBackupFiles(context)
         val google = GoogleChooser()
-        val baseUrl = BuildConfig.BACKEND_BASE_URL
+        val baseUrl = Servers.current(context).api
         // No backend configured (a development build without one): nothing to run a core against.
         val runtime = runCatching {
             CoreGraph.get(context, baseUrl, CredentialSealer(SessionCipher("comma.credentials.v1", ::key)), google,

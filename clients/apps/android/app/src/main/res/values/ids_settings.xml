@@ -56,4 +56,11 @@
     <item name="colors_agent" type="id" />
     <item name="colors_apply" type="id" />
     <item name="colors_reset" type="id" />
+    <item name="settings_server" type="id" />
+    <item name="server_enter" type="id" />
+    <item name="server_switch" type="id" />
+    <item name="server_back" type="id" />
+    <item name="server_test" type="id" />
+    <item name="auth_server" type="id" />
+    <item name="connection_error_server" type="id" />
 </resources>

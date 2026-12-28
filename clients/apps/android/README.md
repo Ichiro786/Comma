@@ -100,6 +100,26 @@ Pages belong to the account and Workspace they opened in. Non-text files open in
   -Pandroid.testInstrumentationRunnerArguments.class=surf.comma.android.macrobenchmark.ConversationBenchmarks
 ```
 
+Settings > Frame times records the time of every frame on the phone, for each screen and motion, and gives a table to copy. It is off until the person turns it on. It keeps counts only, in memory, and sends nothing.
+
+`app/src/main/baseline-prof.txt` lists the app's own code for ahead-of-time compilation. A store install compiles it at once. For a sideloaded APK the system does it later, when the phone is idle; to do it at once:
+
+```sh
+adb shell cmd package compile -m speed-profile -f surf.comma.android
+```
+
+## Server
+
+Settings > Server shows the server in use, tests it, and switches to a self-hosted one. The sign-in page and the connection error page open the same page.
+
+- Every address comes from `Servers`. It gives the build's own server (`flavorEndpoints` in `app/build.gradle.kts`) or the one the person chose. Do not write a host anywhere else.
+- The person enters a URL or a domain. The app derives `api.`, `admin.` and `salix.` beside the web app ([Public access](../../../systems/DEPLOYMENT.md#public-access)). A self-hosted server must use HTTPS on the standard port.
+- The app checks each part before a switch. The web app and the API must pass. The app does not use Admin or Salix on a self-hosted server, so their faults do not stop a switch. A check sends no account data and follows no redirect.
+- A switch starts the app again. Credentials, the client core's database, downloads, media caches, account preferences and web storage are separate for each server. Theme, text size, glass, notification and voice engine settings, and the Gemini key, belong to the phone.
+- A chosen server that does not answer stays chosen. The app never goes back to the built-in server by itself.
+- For Google sign-in, the server needs `comma.google_auth.android_client_ids`: the ID of an Android OAuth client with this app's package name and signing SHA-1, in the Google Cloud project of `web_client_id`. The Server page shows both values. Email codes need no change.
+- `comma.suggestedServer` in `gradle.properties` is the address the page offers first.
+
 ## Credentials and local data
 
 Settings > Voice > Call engine selects what answers a call on this device. **Comma voice** is the default.

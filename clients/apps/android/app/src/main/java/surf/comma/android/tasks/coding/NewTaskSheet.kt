@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import surf.comma.android.R
+import surf.comma.android.server.Servers
 import surf.comma.android.tasks.list.FlowLayout
 import surf.comma.android.tasks.tools.ToolPage
 import surf.comma.android.ui.kit.ActivityIndicator
@@ -51,7 +52,7 @@ internal class NewTaskSheet(
     private val initialPrompt: String = "",
     private val opened: (String) -> Unit,
 ) : CommaSheet(activity, null, Detent.MEDIUM) {
-    private val choicePrefs = activity.getSharedPreferences(NewTaskChoiceStore.STORAGE_KEY, android.content.Context.MODE_PRIVATE)
+    private val choicePrefs = Servers.preferences(activity, NewTaskChoiceStore.STORAGE_KEY)
     private val form = NewTaskForm(
         calls,
         NewTaskForm.Labels(

@@ -48,6 +48,12 @@ enum class FrameScene(@StringRes val title: Int) {
             })
         }
 
+        /** Forgets what other tests of the process left standing. */
+        internal fun reset() {
+            covers.clear()
+            page(OTHER)
+        }
+
         private fun refresh() {
             current = covers.lastOrNull() ?: page
         }
@@ -60,7 +66,7 @@ enum class FrameScene(@StringRes val title: Int) {
         fun set(shown: Boolean) {
             if (shown == up) return
             up = shown
-            if (shown) covers.add(scene) else covers.removeAt(covers.lastIndexOf(scene))
+            if (shown) covers.add(scene) else covers.lastIndexOf(scene).let { if (it >= 0) covers.removeAt(it) }
             refresh()
         }
     }

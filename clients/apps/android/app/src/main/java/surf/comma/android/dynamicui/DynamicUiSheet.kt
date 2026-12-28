@@ -189,7 +189,7 @@ class DynamicUiSheet private constructor(
             val scope = CoroutineScope(SupervisorJob(activity.lifecycleScope.coroutineContext[Job]) +
                 kotlinx.coroutines.Dispatchers.Main.immediate)
             val model = DynamicUiModel(core, target, workspace.groupId,
-                DynamicUiModel.stateKey(BuildConfig.BACKEND_BASE_URL, account, workspace.id, target.id), current, scope)
+                DynamicUiModel.stateKey(surf.comma.android.server.Servers.current(activity).api, account, workspace.id, target.id), current, scope)
             DynamicUiSheet(activity, model, scope, fillDraft).show()
         }
     }

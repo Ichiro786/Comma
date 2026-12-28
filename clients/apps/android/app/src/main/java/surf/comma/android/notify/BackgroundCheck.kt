@@ -8,6 +8,7 @@ import surf.comma.android.conversation.AgentRequestStatus
 import surf.comma.android.core.CoreApi
 import surf.comma.android.core.CoreError
 import surf.comma.android.core.TopicValue
+import surf.comma.android.server.Servers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -38,7 +39,7 @@ internal interface CheckMemory {
 }
 
 internal class SharedCheckMemory(context: Context) : CheckMemory {
-    private val prefs = context.getSharedPreferences("background_check", Context.MODE_PRIVATE)
+    private val prefs = Servers.preferences(context, "background_check")
     override fun reply(chat: String): String? = prefs.getString("reply.$chat", null)
     override fun setReply(chat: String, messageId: String) {
         prefs.edit().putString("reply.$chat", messageId).apply()

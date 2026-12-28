@@ -2,6 +2,7 @@ package surf.comma.android.voice.ui
 
 import android.content.Context
 import androidx.core.content.edit
+import surf.comma.android.server.Servers
 
 /**
  * Whether the signed-in workspace can take voice calls. Read from the backend once per process
@@ -25,7 +26,7 @@ internal object VoiceAvailability {
     }
 
     private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences("voice_availability", Context.MODE_PRIVATE)
+        Servers.preferences(context, "voice_availability")
 
     private const val KEY = "key"
     private const val READY = "ready"

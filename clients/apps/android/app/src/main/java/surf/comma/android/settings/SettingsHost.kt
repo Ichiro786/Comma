@@ -28,6 +28,7 @@ import surf.comma.android.media.AndroidImagePreprocessor
 import surf.comma.android.media.UploadImageFormat
 import surf.comma.android.notify.ReplyNotifications
 import surf.comma.android.notify.ReplyNotifier
+import surf.comma.android.server.ServerPage
 import surf.comma.android.settings.devices.HomeDeviceNotice
 import surf.comma.android.settings.devices.HomeDevices
 import surf.comma.android.ui.Background
@@ -55,7 +56,6 @@ internal class SettingsHost(
     override val devices: HomeDevices by lazy { SettingsGraph.devices(activity) }
     override val locationSharing get() = surf.comma.android.chat.live.LocationSharing.of(activity)
     private val sessions by lazy { surf.comma.android.conversation.AuthConversationSessions(authRepository) }
-    override val apiHost: String get() = android.net.Uri.parse(surf.comma.android.BuildConfig.BACKEND_BASE_URL).host.orEmpty()
 
     override fun workspaceScope(): surf.comma.android.settings.desktop.WorkspaceScope? {
         val core = AuthGraph.core(activity) ?: return null
@@ -315,6 +315,7 @@ internal class SettingsHost(
             NotificationsPage.KEY to { NotificationsPage(it) },
             DebugPage.KEY to { DebugPage(it) },
             FramesPage.KEY to { FramesPage(it) },
+            ServerPage.KEY to { ServerPage(it) },
             WorkspacePage.KEY to { WorkspacePage(it) },
             surf.comma.android.settings.desktop.SharedTasksPage.KEY to { surf.comma.android.settings.desktop.SharedTasksPage(it) },
             surf.comma.android.settings.desktop.TaskRequestsPage.KEY to { surf.comma.android.settings.desktop.TaskRequestsPage(it) },

@@ -131,7 +131,7 @@ internal class DynamicUiCards(
             val workspace = workspaces.workspace ?: return null
             val account = workspaces.accountId ?: return null
             return DynamicUiModel(core, target, workspace.groupId,
-                DynamicUiModel.stateKey(BuildConfig.BACKEND_BASE_URL, account, workspace.id, target.id),
+                DynamicUiModel.stateKey(surf.comma.android.server.Servers.current(activity).api, account, workspace.id, target.id),
                 { workspaces.workspace?.id == workspace.id && workspaces.accountId == account }, activity.lifecycleScope)
         }
     }

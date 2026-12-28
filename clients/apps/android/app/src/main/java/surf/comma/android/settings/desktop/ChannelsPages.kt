@@ -19,7 +19,7 @@ import surf.comma.android.settings.dp
  */
 internal class ChannelsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.ds_channels, KEY) {
     // Each row has its own scope, so one channel's failure shows only on its row.
-    private val models = scope?.let { scope -> Channel.entries.map { ChannelModel(scope.child(), it, ctx.apiHost) } }.orEmpty()
+    private val models = scope?.let { scope -> Channel.entries.map { ChannelModel(scope.child(), it) } }.orEmpty()
     private val rows = models.associateWith { model ->
         SettingsRow(activity, null, title(model.channel)).onClick { ctx.open(ChannelPage(ctx, model.channel)) }.apply {
             icon.setImageResource(model.channel.logo)
@@ -81,7 +81,7 @@ internal class ChannelsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.
 /** One channel's connection: connect, the channel's own steps, and disconnect. */
 internal class ChannelPage(ctx: SettingsContext, channel: Channel) :
     WorkspacePage(ctx, R.string.ds_channels, "channels.detail", titleText = if (channel == Channel.WECHAT) ctx.activity.getString(R.string.ds_wechat) else ChannelsPage.title(channel)) {
-    private val model = scope?.let { ChannelModel(it, channel, ctx.apiHost) }
+    private val model = scope?.let { ChannelModel(it, channel) }
     private var input = ""
     private var number = ""
     private val handleField = activity.fieldRow(activity.getString(R.string.ds_channels_imessage_handle),
