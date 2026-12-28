@@ -119,6 +119,8 @@ Settings > Server shows the server in use, tests it, and switches to a self-host
 - A chosen server that does not answer stays chosen. The app never goes back to the built-in server by itself.
 - For Google sign-in, the server needs `comma.google_auth.android_client_ids`: the ID of an Android OAuth client with this app's package name and signing SHA-1, in the Google Cloud project of `web_client_id`. The Server page shows both values. Email codes need no change.
 - `comma.suggestedServer` in `gradle.properties` is the address the page offers first.
+- When the app cannot open a chat, the error page names the cause: DNS, certificate, timeout, refused connection, or the server's status and error code for a request. A server that answered is not reported as unreachable for that request.
+- **Copy diagnostics** (error page and Server page) gives the server, its addresses, the app build, the signing SHA-1, the last check and the last 40 requests. It holds no token, header, body, query or ID (`RequestLog`). Failed requests also go to the system log with the tag `CommaRequest`.
 
 ## Credentials and local data
 

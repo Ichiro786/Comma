@@ -61,6 +61,8 @@
     <item name="server_switch" type="id" />
     <item name="server_back" type="id" />
     <item name="server_test" type="id" />
+    <item name="server_diagnostics" type="id" />
+    <item name="connection_error_diagnostics" type="id" />
     <item name="auth_server" type="id" />
     <item name="connection_error_server" type="id" />
 </resources>

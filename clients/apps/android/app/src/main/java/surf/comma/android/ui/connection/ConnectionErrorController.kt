@@ -5,6 +5,7 @@ import surf.comma.android.auth.AuthState
 import surf.comma.android.conversation.Connection
 import surf.comma.android.conversation.ConversationProblem
 import surf.comma.android.conversation.ConversationState
+import surf.comma.android.server.RequestFailure
 
 internal enum class ConnectionErrorReason {
     OFFLINE, UNREACHABLE, SERVICE, RATE_LIMITED, STORAGE, NO_WORKSPACE, CHAT_UNAVAILABLE,
@@ -14,12 +15,16 @@ internal data class ConnectionErrorState(
     val reason: ConnectionErrorReason,
     val target: ConnectionRetryTarget,
     val busy: Boolean = false,
+    /** The request behind it, when one explains it. */
+    val failure: RequestFailure? = null,
 )
 
 /** Presentation policy only: the repositories still own requests, backoff and session lifetimes. */
 internal class ConnectionErrorController(
     private val onChanged: (ConnectionErrorState?) -> Unit,
     private val onRetry: (ConnectionRetryTarget) -> Unit,
+    /** The request behind a failure: for [ConnectionRetryTarget], and whether the server had answered. */
+    private val cause: (ConnectionRetryTarget, Boolean) -> RequestFailure? = { _, _ -> null },
 ) {
     var state: ConnectionErrorState? = null
         private set
@@ -76,7 +81,13 @@ internal class ConnectionErrorController(
             else -> null
         }
         // Keep both copy and geometry stable from the tap until the repository publishes progress.
-        publish(if (next != null && requestedFrom != null) (previous ?: next).copy(busy = true) else next)
+        publish(if (next != null && requestedFrom != null) (previous ?: next).copy(busy = true) else next?.let(::explained))
+    }
+
+    private fun explained(state: ConnectionErrorState): ConnectionErrorState = when {
+        // A busy page keeps what it showed; offline and the phone's own troubles have no request behind them.
+        state.busy || state.reason !in EXPLAINED -> state
+        else -> state.copy(failure = cause(state.target, state.reason != ConnectionErrorReason.UNREACHABLE))
     }
 
     private fun networkReason(server: Boolean) = when {
@@ -112,6 +123,7 @@ internal class ConnectionErrorController(
     }
 
     private companion object {
+        val EXPLAINED = setOf(ConnectionErrorReason.UNREACHABLE, ConnectionErrorReason.SERVICE, ConnectionErrorReason.CHAT_UNAVAILABLE)
         val AUTO_RETRY_REASONS = setOf(ConnectionErrorReason.OFFLINE, ConnectionErrorReason.UNREACHABLE, ConnectionErrorReason.SERVICE)
     }
 }

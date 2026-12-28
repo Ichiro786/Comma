@@ -58,6 +58,8 @@ class CoreHost(
     /** The app's version, as the core's requests report it. */
     private val appVersion: String? = null,
     private val abuse: NativeAbuse? = null,
+    /** What became of each product and auth request, for the app to name a failure by. */
+    val requests: RequestLog = RequestLog(),
 ) : CoreHostOps {
     private val http = client.newBuilder().followRedirects(false).followSslRedirects(false)
         .callTimeout(0, TimeUnit.SECONDS).build()
@@ -325,16 +327,22 @@ class CoreHost(
         if (input.getString("path").startsWith("/v1/comma/auth/")) builder.header("x-comma-session-transport", "bearer")
         val call = (if (stream) streaming else http).newCall(builder.build())
         calls[id] = call
+        val started = System.currentTimeMillis()
+        val method = input.getString("method").uppercase()
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 calls.remove(id, call)
-                if (!call.isCanceled()) networkFailure(e, null)
+                if (!call.isCanceled()) {
+                    requests.failed(method, input.getString("path"), e, started)
+                    networkFailure(e, null)
+                }
                 if (!custody.isCurrent(leased)) answer(reply, 409, LEASE_UNAVAILABLE, stream)
                 else reply.fail("The request got no answer.")
             }
 
             override fun onResponse(call: Call, response: Response) {
                 calls.remove(id, call)
+                requests.answered(method, input.getString("path"), response, started)
                 if (response.code >= 500) networkFailure(null, response.code)
                 when {
                     !custody.isCurrent(leased) -> {
@@ -407,8 +415,11 @@ class CoreHost(
                 stream.response.close()
                 reply.ok(JSONObject().put("end", true))
             } else reply.ok(bytes = buffer.readByteArray())
-        } catch (_: IOException) {
+        } catch (e: IOException) {
             open.remove(streamId)
+            if (!stream.call.isCanceled()) stream.call.request().let {
+                requests.add(it.method, it.url.encodedPath, stream.response.code, null, e, System.currentTimeMillis())
+            }
             stream.response.close()
             reply.fail("The stream broke off.")
         }
@@ -442,14 +453,20 @@ class CoreHost(
         }
         val call = http.newCall(builder.build())
         calls[id] = call
+        val started = System.currentTimeMillis()
+        val method = input.getString("method").uppercase()
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 calls.remove(id, call)
-                if (!call.isCanceled()) networkFailure(e, null)
+                if (!call.isCanceled()) {
+                    requests.failed(method, path, e, started)
+                    networkFailure(e, null)
+                }
                 reply.fail("The request got no answer.")
             }
 
             override fun onResponse(call: Call, response: Response) {
+                requests.answered(method, path, response, started)
                 if (response.code >= 500) networkFailure(null, response.code)
                 try {
                     val body = response.use { it.body?.bytes() ?: ByteArray(0) }

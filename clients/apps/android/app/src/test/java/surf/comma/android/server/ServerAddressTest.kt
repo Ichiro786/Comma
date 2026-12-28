@@ -18,6 +18,18 @@ class ServerAddressTest {
             "example.org", "api.example.org", "https://admin.example.org/health", "salix.example.org")) assertEquals(text, expected, good(text))
     }
 
+    /** A domain that is itself under a domain shared with strangers keeps the person's own label. */
+    @Test fun aNameUnderASharedDomainStaysOnTheOwnersLabel() {
+        for (text in listOf("comma.me.dpdns.org", "https://comma.me.dpdns.org", "https://comma.me.dpdns.org/", "COMMA.ME.DPDNS.ORG",
+            "https://comma.me.dpdns.org/chat/1")) {
+            val address = good(text)
+            assertEquals(text, "https://comma.me.dpdns.org", address.web)
+            assertEquals(text, "https://api.me.dpdns.org", address.api)
+            assertEquals(text, "https://admin.me.dpdns.org", address.admin)
+            assertEquals(text, "https://salix.me.dpdns.org", address.salix)
+        }
+    }
+
     @Test fun aWebAppNamedAppKeepsItsName() {
         assertEquals("https://app.team.example.org", good("app.team.example.org").web)
         assertEquals("https://api.team.example.org", good("app.team.example.org").api)

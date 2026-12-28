@@ -1,6 +1,7 @@
 package surf.comma.android.auth
 
 import android.content.Context
+import android.util.Log
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +14,10 @@ import javax.crypto.SecretKey
 import surf.comma.android.core.CoreApi
 import surf.comma.android.core.CoreGraph
 import surf.comma.android.core.CoreRuntime
+import surf.comma.android.core.RequestRecord
+import surf.comma.android.server.RequestFailure
+import surf.comma.android.server.RequestFailures
+import surf.comma.android.ui.connection.ConnectionRetryTarget
 import androidx.work.WorkManager
 import surf.comma.android.core.PendingRevocation
 import surf.comma.android.core.Sealer
@@ -65,6 +70,15 @@ object AuthGraph {
         installedCore = core
     }
 
+    /** The core's last requests, for diagnostics; none before the core started. */
+    internal fun requests(): List<RequestRecord> = runtime?.host?.requests?.recent().orEmpty()
+
+    /** The request that explains why a chat cannot be opened, if one does. */
+    internal fun failure(target: ConnectionRetryTarget, answered: Boolean): RequestFailure? = when (target) {
+        ConnectionRetryTarget.SESSION -> RequestFailures.opening(requests(), answered)
+        ConnectionRetryTarget.CONVERSATION -> RequestFailures.latest(requests())
+    }
+
     private fun create(context: Context): AuthRepository {
         val root = Servers.noBackupFiles(context)
         val google = GoogleChooser()
@@ -81,6 +95,8 @@ object AuthGraph {
             }
         }.getOrNull()
         this.runtime = runtime
+        // One line for each request that failed: no headers, bodies or ids (RequestLog).
+        runtime?.host?.requests?.onFailure = { Log.w("CommaRequest", "$baseUrl ${it.summary}") }
         // The core keeps the account's chat now: what this app kept of it before goes.
         runCatching { File(root, "accounts").deleteRecursively() }
         return AuthRepository(runtime?.core, runtime?.let(::CustodyBearers) ?: NoBearers, google, scope,

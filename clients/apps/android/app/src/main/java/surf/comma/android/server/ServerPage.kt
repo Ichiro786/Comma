@@ -2,7 +2,6 @@ package surf.comma.android.server
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.text.InputType
 import android.view.View
@@ -22,7 +21,6 @@ import surf.comma.android.settings.desktop.describedRow
 import surf.comma.android.settings.desktop.fill
 import surf.comma.android.settings.desktop.infoRow
 import surf.comma.android.settings.desktop.linkRow
-import java.security.MessageDigest
 
 /**
  * Settings › Server: the server the app is connected to, whether it answers, and the way to another one. An address is
@@ -129,7 +127,7 @@ internal class ServerPage(private val ctx: SettingsContext, private val check: S
         }
         address = parsed
         checking = activity.lifecycleScope.launch {
-            report = check.run(parsed) { part, fault ->
+            val found = check.run(parsed) { part, fault ->
                 activity.runOnUiThread {
                     if (address === parsed) {
                         parts[part] = fault
@@ -137,6 +135,8 @@ internal class ServerPage(private val ctx: SettingsContext, private val check: S
                     }
                 }
             }
+            ServerDiagnostics.checked(parsed, ServerPart.entries.associateWith { found.faults[it] })
+            report = found
             render()
         }
         render()
@@ -168,6 +168,10 @@ internal class ServerPage(private val ctx: SettingsContext, private val check: S
                     else -> R.color.token_text_error_primary
                 }),
             test,
+            activity.actionRow(activity.getString(R.string.server_diagnostics_copy)) {
+                ServerDiagnostics.copy(activity)
+                ctx.toast(activity.getString(R.string.server_copied), failure = false)
+            }.apply { id = R.id.server_diagnostics },
         ))
         connected.footer(fault?.let { words(it, current.api) }, R.color.token_text_error_primary)
         test.isEnabled = tested != null
@@ -242,7 +246,7 @@ internal class ServerPage(private val ctx: SettingsContext, private val check: S
     private fun renderGoogle() {
         if (google.card.childCount > 0) return
         google.add(fact(R.string.server_google_package, activity.packageName))
-        signature()?.let { google.add(fact(R.string.server_google_sha1, it)) }
+        ServerDiagnostics.signingSha1(activity)?.let { google.add(fact(R.string.server_google_sha1, it)) }
         google.footer(activity.getString(R.string.server_google_help))
     }
 
@@ -253,12 +257,6 @@ internal class ServerPage(private val ctx: SettingsContext, private val check: S
             ctx.toast(activity.getString(R.string.server_copied), failure = false)
         }
     }
-
-    private fun signature(): String? = runCatching {
-        val signer = activity.packageManager.getPackageInfo(activity.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-            .signingInfo?.apkContentsSigners?.firstOrNull() ?: return null
-        MessageDigest.getInstance("SHA-1").digest(signer.toByteArray()).joinToString(":") { "%02X".format(it) }
-    }.getOrNull()
 
     companion object {
         const val KEY = "server"

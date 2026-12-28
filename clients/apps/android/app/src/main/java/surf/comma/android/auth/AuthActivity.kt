@@ -120,7 +120,7 @@ class AuthActivity : ComponentActivity() {
                     connectionError.sessionRetryFinished()
                 }
             }
-        })
+        }, cause = AuthGraph::failure)
         errorPage.onRetry = connectionError::retry
         errorPage.onSwitchAccount = { AuthGraph.scope.launch { repository.switchToAnotherAccount() } }
         val root = FrameLayout(this).apply {

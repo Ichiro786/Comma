@@ -95,4 +95,25 @@
     <string name="emoji_group_objects">物品</string>
     <string name="emoji_group_symbols">符号</string>
     <string name="emoji_group_flags">旗帜</string>
+    <string name="server_diagnostics_copy">复制诊断信息</string>
+    <string name="failure_dns_title">找不到服务器域名</string>
+    <string name="failure_dns">找不到 %1$s。请检查网络和该域名的 DNS 记录。</string>
+    <string name="failure_tls_title">连接不安全</string>
+    <string name="failure_tls">%1$s 的证书未被接受。请检查服务器证书和本机日期。</string>
+    <string name="failure_timeout_title">服务器响应超时</string>
+    <string name="failure_timeout">%1$s 未及时响应 %2$s。</string>
+    <string name="failure_refused_title">连接被拒绝</string>
+    <string name="failure_refused">%1$s 拒绝了连接。请确认服务器正在运行。</string>
+    <string name="failure_no_answer">无法连接到 %1$s（%2$s）。</string>
+    <string name="failure_sign_in_title">服务器拒绝了此登录</string>
+    <string name="failure_sign_in">%1$s 对 %3$s 返回 %2$s。请选择切换账号并重新登录。</string>
+    <string name="failure_rejected_title">服务器拒绝了请求</string>
+    <string name="failure_rejected">%1$s 对 %3$s 返回 %2$s。</string>
+    <string name="failure_server_title">服务器出错</string>
+    <string name="failure_server">%1$s 对 %3$s 返回 %2$s。应用已连到服务器，原因请查看服务器日志。</string>
+    <string name="failure_redirect_title">服务器将应用转向别处</string>
+    <string name="failure_unexpected_title">服务器返回了意外内容</string>
+    <string name="failure_unexpected">%1$s 已响应 %2$s，但内容无法读取。请让服务器与应用使用同一版本。</string>
+    <string name="failure_stream_title">实时更新已中断</string>
+    <string name="failure_stream">监听 %2$s 时与 %1$s 的连接中断。</string>
 </resources>
