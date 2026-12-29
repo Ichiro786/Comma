@@ -172,6 +172,10 @@ services:
       dockerfile: selfhost/Web.Dockerfile
       args:
         COMMA_API_BASE_URL: ${COMMA_API_URL:-http://localhost:8081}
+    environment:
+      # The only origins whose preflight the proxy answers (selfhost/Caddyfile).
+      COMMA_PUBLIC_URL: ${COMMA_PUBLIC_URL:-http://localhost:8080}
+      COMMA_ADMIN_URL: ${COMMA_ADMIN_URL:-http://localhost:8082}
     ports:
       - "${COMMA_BIND_ADDRESS:-127.0.0.1}:${COMMA_HTTP_PORT:-8080}:8080"
       - "${COMMA_BIND_ADDRESS:-127.0.0.1}:${COMMA_API_PORT:-8081}:8081"

@@ -17,13 +17,14 @@ The first build downloads public toolchains and dependencies. Allow enough disk 
 
 1. Install Docker Engine and Compose v2.24 or later.
 2. Copy `.env.example` to `.env` at the repository root.
-3. Set your model endpoint, protocol, model name, and key in `.env`.
+3. Optional: set an instance model (endpoint, protocol, model name, and key) in `.env`.
 4. Run `docker compose up -d --build`.
 5. Open `http://localhost:8080`.
 6. Request an email login code.
 7. Read the code at `http://localhost:8025` and complete login.
 
-Without an instance model key, configure your own provider account and model in Settings before chat.
+An instance model key is not necessary. With no `COMMA_LLM_API_KEY`, the instance has no model.
+Workspaces are still created. Each person adds a model profile in Settings > Model & API before chat.
 Provider calls use your account and can incur provider charges.
 Each new self-hosted Workspace gets the unlimited-metered entitlement.
 Comma records usage without Stripe or Comma credit purchases. Authorization and interaction budgets still apply.
@@ -98,6 +99,41 @@ docker compose up -d --build
 The Web build reads `COMMA_API_URL`. Rebuild it after a domain change.
 The served `/source.tar.gz` contains the source for that Web image build.
 Keep that download available when you serve modified versions.
+
+### Sign in with Google
+
+1. In Google Cloud, create an OAuth client of type "Web application". Add your Web and Admin origins as authorized JavaScript origins.
+2. For Android, create an OAuth client of type "Android" with the app package name and signing SHA-1.
+3. Set `COMMA_GOOGLE_WEB_CLIENT_ID` to the web client id.
+4. For Android, set `COMMA_GOOGLE_ANDROID_CLIENT_IDS` to the Android client ids, separated by commas.
+
+The web client id is necessary for Android sign-in.
+
+### Google Workspace plugin
+
+The plugin connects a member's Gmail, Drive, and Calendar with your own Google OAuth client.
+
+1. In [Google Cloud](https://console.cloud.google.com/), select your project.
+2. In APIs & Services > Library, enable Gmail API, Google Drive API, Google Calendar API, Google Docs API, and Google Chat API.
+3. In APIs & Services > OAuth consent screen, add these scopes:
+   - `https://www.googleapis.com/auth/gmail.readonly`
+   - `https://www.googleapis.com/auth/drive.readonly` (this also reads Docs)
+   - `https://www.googleapis.com/auth/calendar.readonly`
+   - `https://www.googleapis.com/auth/chat.messages.readonly`
+4. While the consent screen is in "Testing", add your account as a test user.
+   Google ends the connection after 7 days in "Testing". Connect again, or publish the app.
+5. In APIs & Services > Credentials, open a "Web application" OAuth client.
+   Add this authorized redirect URI: your `COMMA_SALIX_URL` followed by `/v1/oauth/google/callback`.
+   For example: `https://salix.example.com/v1/oauth/google/callback`.
+6. Set `COMMA_GOOGLE_PLUGIN_CLIENT_ID` and `COMMA_GOOGLE_PLUGIN_CLIENT_SECRET` in `.env`, then recreate the services.
+
+The redirect goes to the Salix origin, not to the Comma API origin.
+`COMMA_GOOGLE_PLUGIN_REDIRECT_URI` replaces it only if your proxy sends that URL to Salix port 4000.
+`COMMA_GOOGLE_PLUGIN_SCOPES` replaces the scope list. For a personal Google account, you can remove the Chat scope.
+The Google Workspace search tools use Google's Workspace MCP server, a Developer Preview. They need an enrolled Google Cloud project.
+The connection itself does not need the preview.
+
+Without these values, Plugins shows that Google Workspace is not set up on the server.
 
 ### Features and external accounts
 

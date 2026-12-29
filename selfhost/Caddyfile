@@ -15,8 +15,28 @@
 }
 
 :8081 {
-    reverse_proxy comma:4200 {
-        flush_interval -1
+    # Browsers ask before a cross-origin request with OPTIONS, which has no session.
+    # Answer it here for the Web and Admin origins only; the API checks the request itself.
+    @preflight {
+        method OPTIONS
+        header Access-Control-Request-Method *
+        # Either origin.
+        header Origin {$COMMA_PUBLIC_URL:http://localhost:8080}
+        header Origin {$COMMA_ADMIN_URL:http://localhost:8082}
+    }
+    handle @preflight {
+        header Access-Control-Allow-Origin "{http.request.header.Origin}"
+        header Access-Control-Allow-Credentials "true"
+        header Access-Control-Allow-Methods "GET, HEAD, POST, PUT, PATCH, DELETE"
+        header Access-Control-Allow-Headers "{http.request.header.Access-Control-Request-Headers}"
+        header Access-Control-Max-Age "600"
+        header Vary "Origin"
+        respond 204
+    }
+    handle {
+        reverse_proxy comma:4200 {
+            flush_interval -1
+        }
     }
 }
 
