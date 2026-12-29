@@ -497,6 +497,8 @@
   "plugins_category_integrations": "Integrations",
   "plugins_add_to_comma": "Add to Comma",
   "plugins_not_set_up": "Not set up on this server",
+  "plugins_needs_oauth_app": "Server OAuth app not configured",
+  "plugins_needs_composio": "Server Composio key not configured",
   "plugins_add_to_comma_named": "Add to Comma {name}",
   "plugins_uninstall": "Uninstall",
   "plugins_uninstall_named": "Uninstall {name}",

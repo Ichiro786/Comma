@@ -3417,18 +3417,22 @@ defmodule CommaWeb.PluginConnections do
     do: {:error, {:bad_request, "this plugin connection is not available in Comma yet"}}
 
   @doc """
-  Whether a plugin needs something of the server that it does not have: every
-  way to connect it is Composio or an OAuth app, and neither is set up.
+  What a plugin needs of the server that it does not have. It needs something
+  when every way to connect it is Composio or an OAuth app and neither is set
+  up: `"oauth_app"` when an app of its own would do, else `"composio"`.
+  Otherwise nil.
   """
-  def server_setup_missing?(workspace, definition) do
+  def server_setup_needs(workspace, definition) do
     tenant = workspace["salix_tenant_id"]
     connections = List.wrap(get_in(definition, ["setup", "connections"]))
+    kinds = Enum.map(connections, & &1["kind"])
 
-    connections != [] and
-      Enum.all?(connections, &(&1["kind"] in ["composio", "managed_oauth"])) and
-      not Enum.any?(connections, &match?({:ok, _}, app_of(tenant, &1))) and
-      not (Enum.any?(connections, &(&1["kind"] == "composio")) and
-             Salix.Composio.configured?(tenant))
+    if connections != [] and
+         Enum.all?(kinds, &(&1 in ["composio", "managed_oauth"])) and
+         not Enum.any?(connections, &match?({:ok, _}, app_of(tenant, &1))) and
+         not ("composio" in kinds and Salix.Composio.configured?(tenant)) do
+      if "managed_oauth" in kinds, do: "oauth_app", else: "composio"
+    end
   end
 
   defp app_of(tenant, %{"kind" => "managed_oauth", "provider" => provider}),

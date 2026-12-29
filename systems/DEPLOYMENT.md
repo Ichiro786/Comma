@@ -126,6 +126,25 @@ Keep that download available when you serve modified versions.
 
 The web client id is necessary for Android sign-in.
 
+### GitHub plugin
+
+The plugin connects a member's GitHub account with your own GitHub OAuth App.
+
+1. In GitHub, open Settings > Developer settings > OAuth Apps, then select "New OAuth App".
+2. Set the application name, for example `Comma`.
+3. Set "Homepage URL" to your `COMMA_PUBLIC_URL`, for example `https://comma.example.com`.
+4. Set "Authorization callback URL" to your `COMMA_SALIX_URL` followed by `/v1/oauth/github/callback`.
+   For example: `https://salix.example.com/v1/oauth/github/callback`.
+5. Register the application. Then generate a client secret.
+6. Set `COMMA_GITHUB_PLUGIN_CLIENT_ID` and `COMMA_GITHUB_PLUGIN_CLIENT_SECRET` in `.env`, then recreate the services.
+   Keep the client secret in `.env` only.
+
+The plugin asks for the `repo`, `read:org`, `read:user`, and `user:email` scopes.
+An organization that restricts OAuth Apps must approve this one before the plugin can read its repositories.
+`COMMA_GITHUB_PLUGIN_REDIRECT_URI` replaces the callback only if your proxy sends that URL to Salix port 4000.
+
+Without these values, Plugins shows that GitHub is not set up on the server.
+
 ### Google Workspace plugin
 
 The plugin connects a member's Gmail, Drive, and Calendar with your own Google OAuth client.
@@ -151,6 +170,29 @@ The Google Workspace search tools use Google's Workspace MCP server, a Developer
 The connection itself does not need the preview.
 
 Without these values, Plugins shows that Google Workspace is not set up on the server.
+
+### Other plugins
+
+Outlook, Dropbox, Canva, and HubSpot connect through [Composio](https://composio.dev/) only.
+Plugins shows that they are not set up on the server until Composio has a project API key.
+These settings are stored in the database, so they have no `.env` variable.
+
+1. In Composio, create a project and copy its API key.
+2. On the server, print the admin token:
+
+   ```sh
+   docker compose run --rm --no-deps --entrypoint python configure \
+     -c 'import json; print(json.load(open("/config/config.json"))["web"]["api_token"])'
+   ```
+
+3. Open your `COMMA_SALIX_URL` followed by `/dash/composio`. Sign in with the admin token. Keep the token private.
+4. Under the default settings, enter the API key and save.
+
+Slack and X connect with an OAuth app. You can add one for the whole server at your `COMMA_SALIX_URL` followed by `/dash/oauth`.
+Set the callback of that app to your `COMMA_SALIX_URL` followed by `/v1/oauth/slack/callback` or `/v1/oauth/x/callback`.
+X also connects with an API key that each member enters.
+
+Linear, Notion, PostHog, and Stripe need no server setting.
 
 ### Enrolled computers
 

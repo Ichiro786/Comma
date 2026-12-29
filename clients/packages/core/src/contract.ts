@@ -573,6 +573,8 @@ export interface Plugin {
   stations?: boolean | undefined;
   /** "missing": the server has no app or service this plugin connects through, so it cannot be installed. */
   serverSetup?: string | undefined;
+  /** What the server lacks for a "missing" one: "oauth_app" or "composio". */
+  serverSetupNeeds?: string | undefined;
   mcps: { id: string; name: string }[];
   skills: { id: string; name: string }[];
 }

@@ -231,6 +231,10 @@
     <string name="ds_models_test_unreachable">服务器无法访问该地址。</string>
     <string name="ds_models_test_timeout">服务商未在限定时间内响应。</string>
     <string name="ds_plugins_not_set_up">此服务器尚未配置</string>
+    <string name="ds_plugins_needs_oauth_app">服务器未配置 OAuth 应用</string>
+    <string name="ds_plugins_needs_oauth_app_detail">此服务器没有这个插件的 OAuth 应用。管理员可以按自托管指南（DEPLOYMENT.md）添加。</string>
+    <string name="ds_plugins_needs_composio">服务器未配置 Composio 密钥</string>
+    <string name="ds_plugins_needs_composio_detail">这个插件通过 Composio 连接，而此服务器没有 Composio API 密钥。管理员可以按自托管指南（DEPLOYMENT.md）添加。</string>
     <string name="ds_models_name_optional">名称（可选）</string>
     <string name="ds_models_new_key">新 API 密钥</string>
     <string name="ds_models_no_accounts">尚未连接模型账号</string>

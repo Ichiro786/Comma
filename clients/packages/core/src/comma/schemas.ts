@@ -95,6 +95,7 @@ export const pluginSchema = lazySchema(() =>
       stations: z.boolean().optional(),
       // "missing": the server has no app or service this plugin connects through.
       serverSetup: z.string().optional(),
+      serverSetupNeeds: z.string().optional(),
       mcps: z.array(pluginResourceSchema),
       skills: z.array(pluginResourceSchema),
     })

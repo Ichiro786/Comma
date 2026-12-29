@@ -547,6 +547,20 @@ describe("PluginsRoute", () => {
     expect(screen.queryByRole("button", { name: "Add Linear" })).toBeNull();
   });
 
+  it("names what the server lacks for the plugin", async () => {
+    say({
+      catalog: withPlugin({
+        ...linearPlugin,
+        serverSetup: "missing",
+        serverSetupNeeds: "oauth_app",
+      }),
+    });
+    render(<PluginsRoute />);
+    await flush();
+
+    expect(screen.getByText("Server OAuth app not configured")).toBeVisible();
+  });
+
   it("keeps a plugin uninstalled until its install authorization completes", async () => {
     const user = setupUser();
     const firstInstall = pendingInstall();

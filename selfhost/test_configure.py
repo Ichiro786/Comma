@@ -109,6 +109,36 @@ class ConfigureTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, message):
                 self.generate(**environment)
 
+    def test_the_github_client_returns_to_salix(self):
+        config = self.generate(COMMA_GITHUB_PLUGIN_CLIENT_ID="github-client",
+                               COMMA_GITHUB_PLUGIN_CLIENT_SECRET="example-secret")
+        self.assertEqual(config["oauth"], {"github": {
+            "client_id": "github-client", "client_secret": "example-secret",
+            "redirect_uri": "http://localhost:4000/v1/oauth/github/callback"}})
+
+    def test_github_and_google_clients_stand_together(self):
+        config = self.generate(
+            COMMA_GOOGLE_PLUGIN_CLIENT_ID="plugin.apps.googleusercontent.com",
+            COMMA_GOOGLE_PLUGIN_CLIENT_SECRET="google-secret",
+            COMMA_GITHUB_PLUGIN_CLIENT_ID="github-client",
+            COMMA_GITHUB_PLUGIN_CLIENT_SECRET="github-secret",
+            COMMA_GITHUB_PLUGIN_REDIRECT_URI="https://api.example.com/v1/oauth/github/callback")["oauth"]
+        self.assertEqual(config["github"]["redirect_uri"], "https://api.example.com/v1/oauth/github/callback")
+        self.assertEqual(config["github"]["client_secret"], "github-secret")
+        self.assertEqual(config["google"]["client_secret"], "google-secret")
+
+    def test_a_half_set_or_unusable_github_client_is_refused(self):
+        client = {"COMMA_GITHUB_PLUGIN_CLIENT_ID": "github", "COMMA_GITHUB_PLUGIN_CLIENT_SECRET": "example-secret"}
+        for environment, message in (
+                ({"COMMA_GITHUB_PLUGIN_CLIENT_ID": "github"}, "together"),
+                ({"COMMA_GITHUB_PLUGIN_CLIENT_SECRET": "example-secret"}, "together"),
+                ({**client, "COMMA_GITHUB_PLUGIN_REDIRECT_URI": "http://api.example.com/v1/oauth/github/callback"},
+                 "HTTPS"),
+                ({**client, "COMMA_GITHUB_PLUGIN_REDIRECT_URI": "https://api.example.com/v1/oauth/google/callback"},
+                 "HTTPS")):
+            with self.assertRaisesRegex(SystemExit, message):
+                self.generate(**environment)
+
     def test_corrupt_secret_store_is_not_replaced(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "secrets.json"

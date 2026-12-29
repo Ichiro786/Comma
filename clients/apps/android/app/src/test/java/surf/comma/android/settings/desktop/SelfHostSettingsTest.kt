@@ -144,24 +144,28 @@ class SelfHostSettingsTest {
         assertEquals("https://api.quotum.org/v1", field(page, activity.getString(R.string.ds_models_endpoint)).text.toString())
     }
 
-    @Test fun `a plugin the server has not set up says so instead of connecting`() {
+    @Test fun `a plugin the server has not set up says what is missing instead of connecting`() {
+        fun missing(id: String, name: String, needs: String?) = json(
+            "id" to id, "name" to name, "summary" to "Invented summary", "brand" to id, "installed" to false,
+            "locked" to false, "activity" to "idle", "serverSetup" to "missing",
+        ).apply { needs?.let { put("serverSetupNeeds", it) } }
         h.core.publish("plugins", json(
             "status" to "ready", "workspace" to "wsp_test",
-            "plugins" to JSONArray().put(json(
-                "id" to "google", "name" to "Google Workspace", "summary" to "Gmail, Calendar and Drive",
-                "brand" to "google", "installed" to false, "locked" to false, "activity" to "idle",
-                "serverSetup" to "missing",
-            )),
+            "plugins" to JSONArray().put(missing("github", "GitHub", "oauth_app")).put(missing("dropbox", "Dropbox", "composio"))
+                // An older server does not say what it lacks.
+                .put(missing("google", "Google Workspace", null)),
         ))
         val model = PluginsModel(h.scope).also { it.follow() }
         val context = desktopContext(activity, h)
         val list = show(PluginsPage(context).view)
-        assertTrue(texts(list).toString(), "Not set up on this server" in texts(list))
+        val listed = texts(list)
+        assertTrue(listed.toString(), listed.containsAll(listOf("Server OAuth app not configured",
+            "Server Composio key not configured", "Not set up on this server")))
         shot(list, "plugins-not-configured")
 
-        val detail = show(PluginDetailPage(context, model, "google").view)
+        val detail = show(PluginDetailPage(context, model, "github").view)
         val shown = texts(detail)
-        assertTrue(shown.toString(), "Not set up on this server" in shown)
+        assertTrue(shown.toString(), activity.getString(R.string.ds_plugins_needs_oauth_app_detail) in shown)
         assertFalse(shown.toString(), activity.getString(R.string.ds_plugins_connect) in shown)
         shot(detail, "plugin-detail-not-configured")
     }

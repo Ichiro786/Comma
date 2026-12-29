@@ -19,6 +19,7 @@ MIX_ENV=test mix test \
   apps/salix_web/test/oauth_app_source_credentials_test.exs \
   apps/salix_web/test/plugin_setup_test.exs \
   apps/salix_web/test/plugin_system_e2e_test.exs \
+  apps/salix_web/test/self_host_plugin_oauth_config_test.exs \
   apps/comma_web/test/comma_web_router_test.exs \
   apps/comma_web/test/proactive_direct_home_test.exs \
   apps/comma_web/test/plugin_connections_test.exs \

@@ -15,9 +15,10 @@ defmodule Comma.Plugins do
 
   @doc """
   The workspace's plugins. With `client:` (a `Comma.ClientCapabilities`), only
-  those offered to that client. With `server_setup_missing:` (a 2-arity
-  function of the workspace and a definition), a plugin not installed that the
-  server cannot connect carries `"serverSetup" => "missing"`.
+  those offered to that client. With `server_setup_needs:` (a 2-arity function
+  of the workspace and a definition), a plugin not installed that the server
+  cannot connect carries `"serverSetup" => "missing"` and, in
+  `"serverSetupNeeds"`, what the function says the server lacks.
   """
   def list(user, session, workspace_id, opts \\ []) do
     client = Keyword.get(opts, :client)
@@ -29,7 +30,7 @@ defmodule Comma.Plugins do
            PluginInstallations.installed_plugin_ids(workspace["id"]) do
       enablement_by_id = Map.new(enablements, &{&1["plugin_id"], &1})
 
-      missing? = Keyword.get(opts, :server_setup_missing, fn _workspace, _definition -> false end)
+      needs = Keyword.get(opts, :server_setup_needs, fn _workspace, _definition -> nil end)
 
       plugins =
         definitions
@@ -37,9 +38,13 @@ defmodule Comma.Plugins do
         |> Enum.map(fn definition ->
           plugin = public_plugin(definition, enablement_by_id, installed_plugin_ids)
 
-          if not plugin["installed"] and missing?.(workspace, definition),
-            do: Map.put(plugin, "serverSetup", "missing"),
-            else: plugin
+          case not plugin["installed"] && needs.(workspace, definition) do
+            lacking when is_binary(lacking) ->
+              Map.merge(plugin, %{"serverSetup" => "missing", "serverSetupNeeds" => lacking})
+
+            _ ->
+              plugin
+          end
         end)
 
       {:ok, plugins}

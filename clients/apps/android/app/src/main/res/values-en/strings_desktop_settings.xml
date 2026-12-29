@@ -231,6 +231,10 @@
     <string name="ds_models_test_unreachable">The server could not reach this address.</string>
     <string name="ds_models_test_timeout">The provider did not answer in time.</string>
     <string name="ds_plugins_not_set_up">Not set up on this server</string>
+    <string name="ds_plugins_needs_oauth_app">Server OAuth app not configured</string>
+    <string name="ds_plugins_needs_oauth_app_detail">This server has no OAuth app for this plugin. Its administrator can add one, as the self-hosting guide (DEPLOYMENT.md) describes.</string>
+    <string name="ds_plugins_needs_composio">Server Composio key not configured</string>
+    <string name="ds_plugins_needs_composio_detail">This plugin connects through Composio, and this server has no Composio API key. Its administrator can add one, as the self-hosting guide (DEPLOYMENT.md) describes.</string>
     <string name="ds_models_name_optional">Name (optional)</string>
     <string name="ds_models_new_key">New API key</string>
     <string name="ds_models_no_accounts">No model accounts connected</string>

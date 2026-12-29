@@ -5583,7 +5583,7 @@ defmodule CommaWeb.Router do
            {:ok, plugins} <-
              Comma.Plugins.list(user, session, workspace_id,
                client: client_capabilities(conn),
-               server_setup_missing: &CommaWeb.PluginConnections.server_setup_missing?/2
+               server_setup_needs: &CommaWeb.PluginConnections.server_setup_needs/2
              ) do
         send_json(conn, 200, %{"data" => plugins})
       else

@@ -1394,25 +1394,40 @@ if is_binary(comma_google_web_client_secret) and comma_google_web_client_secret 
   config :comma_core, :google_auth, web_client_secret: comma_google_web_client_secret
 end
 
-# A deployment's own Google OAuth client for plugin connections, the redirect URI
-# registered with it, and the Workspace scopes to ask (selfhost/configure.py).
-google_oauth = fn keys -> SalixStore.ConfigJson.get(salix_config, ["oauth", "google" | keys]) end
-
-if is_binary(google_oauth.(["client_id"])) and is_binary(google_oauth.(["client_secret"])) do
-  config :salix_web, :default_oauth_apps, %{
-    "google" => %{
-      "client_id" => google_oauth.(["client_id"]),
-      "client_secret" => google_oauth.(["client_secret"])
-    }
-  }
+# A deployment's own OAuth clients for plugin connections, the redirect URI
+# registered with each, and the Google Workspace scopes to ask (selfhost/configure.py).
+plugin_oauth = fn provider, key ->
+  case SalixStore.ConfigJson.get(salix_config, ["oauth", provider, key]) do
+    value when value in [nil, ""] -> nil
+    value -> value
+  end
 end
 
-if is_binary(google_oauth.(["redirect_uri"])) and google_oauth.(["redirect_uri"]) != "" do
-  config :salix_web, :oauth_redirect_uris, %{"google" => google_oauth.(["redirect_uri"])}
+plugin_oauth_apps =
+  for provider <- ~w(github google),
+      client_id = plugin_oauth.(provider, "client_id"),
+      client_secret = plugin_oauth.(provider, "client_secret"),
+      is_binary(client_id) and is_binary(client_secret),
+      into: %{},
+      do: {provider, %{"client_id" => client_id, "client_secret" => client_secret}}
+
+if plugin_oauth_apps != %{} do
+  config :salix_web, :default_oauth_apps, plugin_oauth_apps
 end
 
-if match?([_ | _], google_oauth.(["scopes"])) do
-  config :salix_web, :google_workspace_scopes, google_oauth.(["scopes"])
+plugin_redirect_uris =
+  for provider <- ~w(github google),
+      redirect_uri = plugin_oauth.(provider, "redirect_uri"),
+      is_binary(redirect_uri),
+      into: %{},
+      do: {provider, redirect_uri}
+
+if plugin_redirect_uris != %{} do
+  config :salix_web, :oauth_redirect_uris, plugin_redirect_uris
+end
+
+if match?([_ | _], plugin_oauth.("google", "scopes")) do
+  config :salix_web, :google_workspace_scopes, plugin_oauth.("google", "scopes")
 end
 
 signup_cap =

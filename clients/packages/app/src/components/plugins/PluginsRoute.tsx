@@ -252,7 +252,14 @@ export function PluginsRoute() {
   const pluginDefinitions = state.plugins.map((plugin) => ({
     ...toPluginDefinition(plugin),
     ...(plugin.serverSetup === "missing" && !plugin.installed
-      ? { unavailable: messages.plugins_not_set_up() }
+      ? {
+          unavailable:
+            plugin.serverSetupNeeds === "oauth_app"
+              ? messages.plugins_needs_oauth_app()
+              : plugin.serverSetupNeeds === "composio"
+                ? messages.plugins_needs_composio()
+                : messages.plugins_not_set_up(),
+        }
       : {}),
   }));
   const definitionById = new Map(

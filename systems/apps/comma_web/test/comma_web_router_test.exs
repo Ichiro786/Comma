@@ -6023,6 +6023,80 @@ defmodule CommaWeb.RouterTest do
     refute url =~ "self-host-secret"
   end
 
+  test "a server with no GitHub app says GitHub is not set up, and uses its own app when it has one" do
+    previous =
+      Map.new(
+        [:default_oauth_apps, :oauth_redirect_uris],
+        &{&1, SystemsRuntime.fetch_env(:salix_web, &1)}
+      )
+
+    on_exit(fn ->
+      Enum.each(previous, fn
+        {key, {:ok, value}} -> SystemsRuntime.put_env(:salix_web, key, value)
+        {key, :error} -> SystemsRuntime.delete_env(:salix_web, key)
+      end)
+    end)
+
+    SystemsRuntime.delete_env(:salix_web, :default_oauth_apps)
+    {:ok, _} = SalixMCP.Builtins.seed_builtin_definitions()
+    login = email_login!("self-host-github@example.com")
+    token = login["token"]
+    workspace = create_ready_workspace!(login["user"])
+    base = "/v1/comma/workspaces/#{workspace["id"]}"
+
+    github = fn ->
+      :get
+      |> conn(base <> "/plugins")
+      |> user_auth(token)
+      |> call()
+      |> expect_json(200)
+      |> Map.fetch!("data")
+      |> Enum.find(&(&1["id"] == "github"))
+    end
+
+    assert %{"serverSetup" => "missing", "serverSetupNeeds" => "oauth_app", "installed" => false} =
+             github.()
+
+    # A plugin that only Composio connects says it needs that instead.
+    assert %{"serverSetupNeeds" => "composio"} =
+             :get
+             |> conn(base <> "/plugins")
+             |> user_auth(token)
+             |> call()
+             |> expect_json(200)
+             |> Map.fetch!("data")
+             |> Enum.find(&(&1["id"] == "dropbox"))
+
+    SystemsRuntime.put_env(:salix_web, :default_oauth_apps, %{
+      "github" => %{"client_id" => "self-host-github", "client_secret" => "self-host-secret"}
+    })
+
+    SystemsRuntime.put_env(:salix_web, :oauth_redirect_uris, %{
+      "github" => "https://salix.example.com/v1/oauth/github/callback"
+    })
+
+    refute Map.has_key?(github.(), "serverSetup")
+
+    :post
+    |> json_conn(base <> "/plugins/github/install", %{})
+    |> user_auth(token)
+    |> call()
+    |> expect_json(200)
+
+    %{"authorizationUrl" => url} =
+      :post
+      |> json_conn(base <> "/plugins/github/authorize", %{})
+      |> user_auth(token)
+      |> call()
+      |> expect_json(200)
+
+    query = URI.decode_query(URI.parse(url).query)
+    assert query["client_id"] == "self-host-github"
+    assert query["redirect_uri"] == "https://salix.example.com/v1/oauth/github/callback"
+    assert query["scope"] =~ "repo"
+    refute url =~ "self-host-secret"
+  end
+
   test "without an instance model, adding a model profile is enough to have one" do
     SalixStore.S3.delete(SalixStore.Keys.ctl_system_platform_models())
     login = email_login!("no-instance-model@example.com")
