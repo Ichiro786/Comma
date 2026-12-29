@@ -8,9 +8,11 @@ export default defineConfig({
   captureGitInfo: { commit: false, diff: false },
   testDir: ".",
   testMatch:
-    process.env.COMMA_SELFHOST_RESTART === "true"
-      ? "selfhost.restart.ts"
-      : "selfhost.smoke.ts",
+    process.env.COMMA_SELFHOST_NO_KEY === "true"
+      ? "selfhost.nokey.ts"
+      : process.env.COMMA_SELFHOST_RESTART === "true"
+        ? "selfhost.restart.ts"
+        : "selfhost.smoke.ts",
   outputDir: "../test-results/selfhost",
   workers: 1,
   // A wait has no deadline of its own (docs/testing.md#deterministic-tests):

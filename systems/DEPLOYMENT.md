@@ -60,6 +60,18 @@ docker compose -p comma-smoke -f compose.yaml -f selfhost/compose.test.yaml down
 python3 -m unittest discover -s selfhost
 ```
 
+To check an instance that has no model key and no Google app, start a new project without the test override.
+Then run the browser test below. It adds a profile with a dummy key and sends nothing to the provider.
+
+```sh
+echo COMMA_OWNER_EMAIL=selfhost-owner@example.com > .env
+docker compose -p comma-nokey up -d --build
+COMMA_SELFHOST_NO_KEY=true pnpm --dir clients exec playwright test --config packages/app/e2e/selfhost.playwright.config.ts
+docker compose -p comma-nokey down -v
+```
+
+Use a separate checkout for this test. It replaces `.env`, and `down -v` deletes the volumes of the `comma-nokey` project.
+
 ### Public access
 
 Use your existing HTTPS reverse proxy for a public installation.
