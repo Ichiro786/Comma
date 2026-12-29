@@ -265,12 +265,13 @@ internal class AgentRequestFillDialog(
         setTextColor(activity.color(R.color.token_text_primary))
         setHintTextColor(activity.color(R.color.token_text_placeholder))
         this.hint = hint
+        // Before the input type: made single-line after it, a secret field would show what is typed.
+        isSingleLine = true
         inputType = InputType.TYPE_CLASS_TEXT or
             (if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         // After the input type: a password type sets a monospace typeface of its own.
         DesignTypography.applyTo(this, Level.REGULAR)
         imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-        isSingleLine = true
         background = roundRect(activity.color(R.color.token_bg_quaternary), activity.dp(10).toFloat())
         setPadding(activity.dp(14), activity.dp(12), activity.dp(14), activity.dp(12))
     }

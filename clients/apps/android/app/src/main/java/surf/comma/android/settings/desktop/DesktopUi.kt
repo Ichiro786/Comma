@@ -216,11 +216,13 @@ internal fun Context.fieldRow(hint: CharSequence, inputType: Int = InputType.TYP
     setTextColor(color(R.color.token_text_primary))
     setHintTextColor(color(R.color.token_text_placeholder))
     this.hint = hint
+    // Before the input type: made single-line after it, a password field would show what is typed.
+    if (lines == 1) isSingleLine = true
     this.inputType = if (lines > 1) inputType or InputType.TYPE_TEXT_FLAG_MULTI_LINE else inputType
     if (lines > 1) {
         minLines = lines
         gravity = Gravity.TOP or Gravity.START
-    } else isSingleLine = true
+    }
     background = null
     minHeight = dp(50)
     setPadding(dp(14), dp(12), dp(14), dp(12))

@@ -13,6 +13,13 @@ internal enum class AccountState { ON, OFF, SIGN_IN_AGAIN, OUT_OF_QUOTA }
 /** What the settings and the chat's model sheet say about a model account, from its profile in the `models` topic. */
 internal object ModelAccounts {
     private val SIGNED_IN = setOf("active", "connected")
+    private val HEADER = Regex("""\s*([A-Za-z0-9-]{1,64})\s*:\s*(.*\S)\s*""")
+
+    /** Typed request headers, one "Name: value" a line; null where a line is not one. */
+    fun headers(text: String): Map<String, String>? = text.lines().filter { it.isNotBlank() }.associate { line ->
+        val (name, value) = HEADER.matchEntire(line)?.destructured ?: return null
+        name to value
+    }
 
     fun state(profile: JSONObject, now: Long = System.currentTimeMillis()): AccountState = when {
         profile.optBoolean("disabled") -> AccountState.OFF

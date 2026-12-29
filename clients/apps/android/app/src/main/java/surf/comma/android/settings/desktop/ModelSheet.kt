@@ -111,8 +111,10 @@ internal class ModelSheet(activity: ComponentActivity, private val scope: Worksp
     }
 
     private fun renderHead() {
+        val missing = model.missing(task)
         error.text = scope.error?.let { activity.describe(it) }
-        error.visibility = if (scope.error != null) View.VISIBLE else View.GONE
+            ?: activity.getString(R.string.ds_models_none_hint).takeIf { missing }
+        error.visibility = if (scope.error != null || missing) View.VISIBLE else View.GONE
         val selection = model.selection(task)
         val option = model.models.firstOrNull { it.id == selection.model }
         val targets = listOf("chat" to activity.getString(R.string.ds_models_for_chat), "tasks" to activity.getString(R.string.ds_models_for_tasks))
@@ -148,7 +150,7 @@ internal class ModelSheet(activity: ComponentActivity, private val scope: Worksp
     private data class Shown(val name: String, val vendor: String, val chosen: Boolean, val favourite: Boolean)
 
     private fun modelRow(option: ModelOption?, favourite: Boolean): Row {
-        val state = Shown(option?.name ?: activity.getString(R.string.ds_models_default), option?.vendor.orEmpty(),
+        val state = Shown(option?.name ?: activity.getString(model.defaultName(task)), option?.vendor.orEmpty(),
             model.selection(task).model == option?.id, favourite)
         return Row("model/${option?.id}", MODEL, state, { ModelRow(activity) }, { view ->
             (view as ModelRow).show(state.name, state.vendor, state.chosen, state.favourite.takeIf { option != null },

@@ -47,8 +47,9 @@ internal class ModelsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.ds
         val model = model ?: return
         loading.isVisible = !model.loaded
         defaults.isVisible = model.router != null
-        router.value(model.title(model.routerSelection) ?: activity.getString(R.string.ds_models_default), chevron = true)
-        tasks.value(model.title(model.taskSelection) ?: activity.getString(R.string.ds_models_default), chevron = true)
+        router.value(model.title(model.routerSelection) ?: activity.getString(model.defaultName(task = false)), chevron = true)
+        tasks.value(model.title(model.taskSelection) ?: activity.getString(model.defaultName(task = true)), chevron = true)
+        defaults.footer(activity.getString(if (model.missing(task = false)) R.string.ds_models_none_hint else R.string.ds_models_defaults_footer))
         renderFallback(model)
         val rows = mutableListOf<android.view.View>()
         model.signIns?.read(model.scope)?.let { pending ->
@@ -138,11 +139,11 @@ internal class ModelSelectionPage(ctx: SettingsContext, private val model: Model
         super.render()
         val offered = model.models.filter { it.listed && it.serving.isNotEmpty() }
         val option = model.models.firstOrNull { it.id == selection.model }
-        val options = mutableListOf<Pair<String, CharSequence>>("" to activity.getString(R.string.ds_models_default))
+        val options = mutableListOf<Pair<String, CharSequence>>("" to activity.getString(model.defaultName(task)))
         offered.sortedWith(compareBy({ it.vendor }, { it.name })).forEach { options += it.id to listOf(it.vendor, it.name).filter(String::isNotEmpty).joinToString(" · ") }
         selection.model?.takeIf { id -> offered.none { it.id == id } }?.let { options += it to (model.title(selection) ?: it) }
         modelRow.choices(options, selection.model.orEmpty()) { id -> selection = selection.withModel(id.ifEmpty { null }); render() }
-        modelRow.value(model.title(selection) ?: activity.getString(R.string.ds_models_default), chevron = true)
+        modelRow.value(model.title(selection) ?: activity.getString(model.defaultName(task)), chevron = true)
         effortRow.isVisible = option?.efforts?.isNotEmpty() == true
         effortRow.choices(listOf<Pair<String, CharSequence>>("" to activity.getString(R.string.ds_default)) + option?.efforts.orEmpty().map { it to it },
             selection.effort.orEmpty()) { selection = selection.copy(effort = it.ifEmpty { null }); render() }
@@ -189,6 +190,10 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
         ctx.open(AddModelAccountPage(ctx, model, renewing = profile))
     }
     private val keySection = SettingsSection(activity, activity.getString(R.string.ds_api_key))
+    /** A Custom endpoint that bills every request: each is named and none retried. */
+    private val idempotent = SwitchRow(activity, activity.getString(R.string.ds_models_idempotency), activity.getString(R.string.ds_models_idempotency_footer)) { on ->
+        scope?.launch("models.updateProfile", json("profile" to profileId, "idempotency_key" to on))
+    }
     private var apiKey = ""
     private val keyField = activity.fieldRow(activity.getString(R.string.ds_models_new_key),
         InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD) { apiKey = it; render() }
@@ -245,8 +250,10 @@ internal class ModelAccountPage(ctx: SettingsContext, private val model: ModelsM
         } else {
             usage.isVisible = false
             replaceKey.isEnabled = apiKey.isNotBlank()
+            val custom = profile.string("source") == "custom"
+            if (custom) idempotent.set(profile.optBoolean("idempotency_key"))
             keySection.fill(listOfNotNull(profile.string("key_hint")?.let { activity.infoRow(activity.getString(R.string.ds_models_current_key), it) },
-                keyField, replaceKey))
+                keyField, replaceKey, idempotent.row.takeIf { custom }))
         }
     }
 
@@ -327,13 +334,25 @@ internal class AddModelAccountPage(ctx: SettingsContext, private val model: Mode
     private var endpoint = ""
     private var code = ""
     private var wire = "responses"
+    private var modelId = ""
+    private var headers = ""
+    private var idempotent = false
+    private var testing = false
+    private var tested: JSONObject? = null
     private val providerRow = SettingsRow(activity, null, activity.getString(R.string.ds_models_provider))
     private val providerSection = SettingsSection(activity, activity.getString(R.string.ds_models_provider)).add(providerRow)
     private val subscription = SettingsSection(activity, activity.getString(R.string.ds_models_subscription))
         .add(activity.actionRow(activity.getString(R.string.ds_models_sign_in_subscription)) { beginSignIn() })
     private val nameField = activity.fieldRow(activity.getString(R.string.ds_models_name_optional)) { name = it }
-    private val keyField = activity.fieldRow(activity.getString(R.string.ds_api_key), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD) { apiKey = it; render() }
-    private val endpointField = activity.fieldRow(activity.getString(R.string.ds_models_endpoint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { endpoint = it; render() }
+    private val keyField = activity.fieldRow(activity.getString(R.string.ds_api_key), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD) { apiKey = it; changed() }
+    private val endpointField = activity.fieldRow(activity.getString(R.string.ds_models_endpoint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { endpoint = it; changed() }
+    private val modelField = activity.fieldRow(activity.getString(R.string.ds_models_model_id)) { modelId = it; changed() }
+    private val headersField = activity.fieldRow(activity.getString(R.string.ds_models_headers), lines = 2, mono = true) { headers = it; changed() }
+    private val idempotentRow = SwitchRow(activity, activity.getString(R.string.ds_models_idempotency), activity.getString(R.string.ds_models_idempotency_footer)) {
+        idempotent = it
+        changed()
+    }
+    private val test = activity.actionRow(activity.getString(R.string.ds_models_test)) { launch { testConnection() } }
     private val protocolRow = SettingsRow(activity, null, activity.getString(R.string.ds_models_protocol))
     private val connect = activity.actionRow(activity.getString(R.string.ds_models_connect_account)) { launch { add() } }
     private val apiSection = SettingsSection(activity, activity.getString(R.string.ds_models_api_account))
@@ -346,8 +365,68 @@ internal class AddModelAccountPage(ctx: SettingsContext, private val model: Mode
         layout.section(subscription)
         layout.section(apiSection)
         loading.isVisible = false
+        if (provider != null) prefill()
         start()
         resuming?.takeIf { it.device }?.let { launch { waitFor(it) } }
+    }
+
+    /** Fills the form with what the chosen provider starts with, such as a preset's address and model; never a key. */
+    private fun prefill() {
+        val defaults = preset?.optJSONObject("defaults")
+        endpointField.setText(defaults?.string("baseUrl").orEmpty())
+        modelField.setText(defaults?.string("model").orEmpty())
+        idempotent = defaults?.optBoolean("idempotencyKey") == true
+    }
+
+    /** A Custom endpoint of the reader's own, with the settings the catalog's providers do not need. */
+    private val ownEndpoint get() = preset?.string("keySource") == "custom"
+
+    /** An edit drops the last test's answer: it was about other settings. */
+    private fun changed() {
+        tested = null
+        render()
+    }
+
+    /** The settings only a Custom endpoint takes, or false when a header line is not one. */
+    private fun endpointOptions(params: JSONObject): Boolean {
+        if (!ownEndpoint) return true
+        val parsed = ModelAccounts.headers(headers) ?: return false
+        if (parsed.isNotEmpty()) params.put("headers", JSONObject(parsed))
+        if (idempotent) params.put("idempotency_key", true)
+        return true
+    }
+
+    /** One small request to the endpoint; the provider's own answer is shown, and nothing is saved. */
+    private suspend fun testConnection() {
+        val preset = preset ?: return
+        val params = json("base_url" to endpoint.trim(), "model" to modelId.trim(),
+            "protocol" to (preset.optJSONObject("discover")?.string("protocol") ?: wire))
+        if (apiKey.isNotEmpty()) params.put("api_key", apiKey)
+        if (!endpointOptions(params)) return
+        testing = true
+        tested = null
+        render()
+        val answer = scope?.perform("models.testProfile", params)
+        testing = false
+        tested = answer?.json
+        render()
+    }
+
+    private fun testText(result: JSONObject): String {
+        if (result.optBoolean("ok")) return activity.getString(R.string.ds_models_test_ok)
+        val status = result.int("status")?.toString().orEmpty()
+        val said = when (result.string("reason")) {
+            "unauthorized" -> activity.getString(R.string.ds_models_test_unauthorized, status)
+            "payment_required" -> activity.getString(R.string.ds_models_test_payment_required, status)
+            "not_found" -> activity.getString(R.string.ds_models_test_not_found, status)
+            "conflict" -> activity.getString(R.string.ds_models_test_conflict, status)
+            "rate_limited" -> activity.getString(R.string.ds_models_test_rate_limited, status)
+            "unavailable" -> activity.getString(R.string.ds_models_test_unavailable, status)
+            "rejected" -> activity.getString(R.string.ds_models_test_rejected, status)
+            "timeout" -> activity.getString(R.string.ds_models_test_timeout)
+            else -> activity.getString(R.string.ds_models_test_unreachable)
+        }
+        return listOfNotNull(said, result.string("detail")).joinToString("\n")
     }
 
     private fun beginSignIn() {
@@ -421,9 +500,16 @@ internal class AddModelAccountPage(ctx: SettingsContext, private val model: Mode
         val params = json("source" to (preset.string("keySource") ?: preset.string("id") ?: "custom"))
         if (name.isNotEmpty()) params.put("name", name)
         if (apiKey.isNotEmpty()) params.put("api_key", apiKey)
-        if (needsEndpoint) params.put("base_url", endpoint)
+        if (needsEndpoint) params.put("base_url", endpoint.trim())
         preset.optJSONObject("discover")?.let { params.put("discover", true).put("protocol", it.string("protocol") ?: wire) }
-        if (scope?.perform("models.createProfile", params) != null) { keyField.setText(""); ctx.back() }
+        // A named model is served as given; without one the endpoint lists its models.
+        if (ownEndpoint && modelId.isNotBlank()) params.put("models", org.json.JSONArray().put(modelId.trim()))
+        if (!endpointOptions(params)) return
+        if (scope?.perform("models.createProfile", params) != null) {
+            keyField.setText("")
+            headersField.setText("")
+            ctx.back()
+        }
     }
 
     override fun render() {
@@ -466,8 +552,9 @@ internal class AddModelAccountPage(ctx: SettingsContext, private val model: Mode
             model.presets.map { it.string("id").orEmpty() to model.presetName(it) }, presetId) {
             presetId = it
             keyField.setText("")
-            endpointField.setText("")
-            render()
+            headersField.setText("")
+            prefill()
+            changed()
         }
         providerRow.isEnabled = renewing == null
         val preset = preset
@@ -477,12 +564,24 @@ internal class AddModelAccountPage(ctx: SettingsContext, private val model: Mode
         if (api && preset != null) {
             val rows = mutableListOf<android.view.View>(nameField, keyField)
             if (needsEndpoint) rows += endpointField
-            if (preset.optJSONObject("discover") != null) {
+            if (ownEndpoint) rows += modelField
+            // A preset that speaks one protocol has nothing to ask about it.
+            if (preset.optJSONObject("discover") != null && preset.optJSONObject("discover")?.string("protocol") == null) {
                 protocolRow.choices(listOf("responses" to activity.getString(R.string.ds_models_responses),
                     "chat_completions" to activity.getString(R.string.ds_models_chat_completions), "anthropic" to "Anthropic"), wire) { wire = it; render() }
                 rows += protocolRow
             }
-            connect.isEnabled = !(apiKey.isEmpty() && !preset.optBoolean("keyOptional")) && !(needsEndpoint && endpoint.isEmpty())
+            val parsed = if (ownEndpoint) ModelAccounts.headers(headers) else emptyMap()
+            if (ownEndpoint) {
+                idempotentRow.set(idempotent)
+                rows += listOf(headersField, idempotentRow.row)
+                if (parsed == null) rows += activity.noteRow(activity.getString(R.string.ds_models_headers_error), R.color.token_text_error_primary)
+                test.title.text = activity.getString(if (testing) R.string.ds_models_testing else R.string.ds_models_test)
+                test.isEnabled = !testing && endpoint.isNotBlank() && modelId.isNotBlank() && parsed != null
+                rows += test
+                tested?.let { rows += activity.noteRow(testText(it), if (it.optBoolean("ok")) R.color.token_text_primary else R.color.token_text_error_primary) }
+            }
+            connect.isEnabled = !(apiKey.isEmpty() && !preset.optBoolean("keyOptional")) && !(needsEndpoint && endpoint.isEmpty()) && parsed != null
             rows += connect
             apiSection.fill(rows)
         }
@@ -490,6 +589,7 @@ internal class AddModelAccountPage(ctx: SettingsContext, private val model: Mode
 
     override fun onClose() {
         keyField.setText("")
+        headersField.setText("")
         codeField.setText("")
     }
 }

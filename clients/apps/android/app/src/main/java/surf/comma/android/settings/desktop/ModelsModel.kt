@@ -55,6 +55,14 @@ internal class ModelsModel(val scope: WorkspaceScope) {
     val routerSelection get() = ModelSelection.parse(router?.optJSONObject("selection"))
     val moreProfiles get() = value?.optBoolean("moreProfiles") == true
 
+    /** The server has no model for this choice: a model account has to be added. */
+    fun missing(task: Boolean): Boolean =
+        if (task) value?.optJSONObject("agents")?.optJSONObject("task_model")?.string("unavailable") != null
+        else router?.string("unavailable") != null
+
+    /** What stands for the choice that names no model. */
+    fun defaultName(task: Boolean) = if (missing(task)) R.string.ds_models_none else R.string.ds_models_default
+
     /** Where a sign-in under way is kept; the page that lists the accounts sets it. */
     var signIns: PendingSignIns? = null
 
