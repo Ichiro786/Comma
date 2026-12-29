@@ -2,7 +2,8 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { openFloatingRouter } from "../../../e2e/helpers/floating-router";
 
 // Run against an isolated instance that has no model key and no Google app.
-// No step sends anything to a model provider: the added profile is never used.
+// Nothing reaches a model provider: background work uses a saved profile, so
+// the profile added here points at a reserved name.
 
 const api = process.env.COMMA_SELFHOST_API_URL || "http://localhost:8081";
 const mailpit = process.env.COMMA_SELFHOST_MAILPIT_URL || "http://localhost:8025";
@@ -78,12 +79,17 @@ test("a new Workspace with no model key asks for a model profile", async ({
   ).toBeChecked();
   await page.getByLabel("API key", { exact: true }).fill("dummy-key-not-a-real-one");
   await shot(page, "quotum-preset");
+  await page
+    .getByRole("textbox", { name: "Base URL" })
+    .fill("https://provider.invalid/v1");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByRole("button", { name: "Connect", exact: true })).toHaveCount(
     0
   );
 
   await page.goto("/#/plugins");
+  // The list shows a few plugins of each group.
+  await page.getByRole("textbox", { name: "Search plugins" }).fill("Google Workspace");
   await expect(page.getByText("Google Workspace").first()).toBeVisible();
   await expect(page.getByText("Not set up on this server").first()).toBeVisible();
   await shot(page, "plugins-not-set-up");
