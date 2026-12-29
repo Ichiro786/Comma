@@ -41,6 +41,8 @@ defmodule SalixStore.ConfigJson do
       slack_semantic_search url, client_id, client_secret (connection settings only;
                  activation follows COMMA_ENVIRONMENT, off only in prod/production)
       billing   database.*, stripe.*, storage_metering.*, m2square.*
+      oauth        google.{client_id,client_secret,redirect_uri,scopes} (a
+                 deployment's own OAuth client for Google plugin connections)
       comma        database.*, auth.{secret,rate_limit_secret,redis_url},
                  email.from,
                  web.{web_cookie_origin,admin_cookie_origin,allowed_origins},

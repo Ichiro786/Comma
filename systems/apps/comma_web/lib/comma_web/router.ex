@@ -3930,6 +3930,22 @@ defmodule CommaWeb.Router do
     end)
   end
 
+  post "/v1/comma/workspaces/:workspace_id/model-test",
+    private: %{workspace_capability: :personal_llm_accounts} do
+    conn = put_resp_header(conn, "cache-control", "no-store")
+
+    with_user(conn, fn user, session ->
+      with :ok <- full_workspace_session(session),
+           {:ok, _workspace} <- authorize_workspace_route(conn, user, session, workspace_id),
+           {:ok, result} <- SalixLlm.ConnectionTest.run(conn.body_params) do
+        send_json(conn, 200, result)
+      else
+        {:error, reason} when is_atom(reason) -> comma_error(conn, reason)
+        {:error, _} -> send_error(conn, 502, :model_discovery_unavailable)
+      end
+    end)
+  end
+
   get "/v1/comma/workspaces/:workspace_id/subscription-accounts",
     private: %{workspace_capability: :workspace} do
     with_subscription_accounts(conn, workspace_id, fn workspace ->
@@ -3951,8 +3967,13 @@ defmodule CommaWeb.Router do
 
   post "/v1/comma/workspaces/:workspace_id/subscription-accounts",
     private: %{workspace_capability: :personal_llm_accounts} do
-    with_subscription_accounts(conn, workspace_id, fn %{"salix_tenant_id" => tenant} ->
-      CommaWeb.SubscriptionAccounts.create(tenant, conn.body_params)
+    with_subscription_accounts(conn, workspace_id, fn %{"salix_tenant_id" => tenant} =
+                                                        workspace ->
+      with {:ok, profile} <- CommaWeb.SubscriptionAccounts.create(tenant, conn.body_params) do
+        # Best effort: the Profile is saved, and the member can choose it.
+        _ = CommaWeb.SalixClient.adopt_model_profile(workspace, profile)
+        {:ok, profile}
+      end
     end)
   end
 
@@ -5560,7 +5581,10 @@ defmodule CommaWeb.Router do
                workspace_id
              ),
            {:ok, plugins} <-
-             Comma.Plugins.list(user, session, workspace_id, client: client_capabilities(conn)) do
+             Comma.Plugins.list(user, session, workspace_id,
+               client: client_capabilities(conn),
+               server_setup_missing: &CommaWeb.PluginConnections.server_setup_missing?/2
+             ) do
         send_json(conn, 200, %{"data" => plugins})
       else
         {:error, reason} -> comma_error(conn, reason)

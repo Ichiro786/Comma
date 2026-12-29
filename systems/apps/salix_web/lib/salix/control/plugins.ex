@@ -1347,9 +1347,26 @@ defmodule Salix.Control.Plugins do
   end
 
   defp system_definitions_for_read do
+    scopes = SystemsRuntime.get_env(:salix_web, :google_workspace_scopes)
+
     @system_plugins
-    |> Enum.map(&readonly_system_definition/1)
+    |> Enum.map(&(&1 |> with_google_scopes(scopes) |> readonly_system_definition()))
   end
+
+  # A deployment with its own Google OAuth client may ask for other Workspace
+  # scopes than the built-in read-only ones.
+  defp with_google_scopes(%{"plugin_id" => "google"} = plugin, [_ | _] = scopes) do
+    rescope = fn
+      %{"provider" => "google", "scopes" => _} = entry -> %{entry | "scopes" => scopes}
+      entry -> entry
+    end
+
+    plugin
+    |> update_in(["setup", "connections"], &Enum.map(&1, rescope))
+    |> update_in(["refs", "oauth_requirements"], &Enum.map(&1, rescope))
+  end
+
+  defp with_google_scopes(plugin, _scopes), do: plugin
 
   defp readonly_system_definition(attrs) do
     attrs = stringify(attrs)

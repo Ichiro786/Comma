@@ -4983,7 +4983,7 @@ defmodule CommaWeb.ProactiveDirectHomeTest do
         Enum.find(
           msgs_3,
           &(&1["kind"] == "message" and &1["actor_type"] == "agent" and
-              &1["seq"] > agent_msg_2["seq"])
+              &1["metadata"]["proactive_direct"] == true and &1["seq"] > agent_msg_2["seq"])
         )
 
       assert is_map(agent_msg_3)
@@ -5084,6 +5084,7 @@ defmodule CommaWeb.ProactiveDirectHomeTest do
           Enum.find(
             after_msgs,
             &(&1["kind"] == "message" and &1["actor_type"] == "agent" and
+                &1["metadata"]["proactive_direct"] == true and
                 not MapSet.member?(before_ids, &1["message_id"]))
           )
 

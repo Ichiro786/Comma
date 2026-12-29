@@ -728,6 +728,21 @@ listed id, its context and output limits, whether it takes images and its reason
 an id it says nothing of has no efforts, a 32,000-token output limit, no context limit and no
 image input.
 
+A Custom Profile can also hold extra request headers and an `idempotency_key` flag. These add no entity: both are values of the
+Profile. The header values are sealed with the API key, and a member sees only their names. At most 10 headers are kept, and the
+headers that carry authorization, cookies, the content type or the idempotency key are refused.
+With `idempotency_key` on, each provider request carries a new `Idempotency-Key`, is sent once, and its failure is final: no transport,
+round or Profile failover retries a 5xx. Another Profile can still take a request the provider refused with 401, 402, 403, 404 or 429.
+Such a Profile is not lent to a runtime or a station, because they retry on their own
+([AccountPool](../../systems/apps/salix_agent/lib/salix_agent/account_pool.ex)).
+`POST /v1/comma/workspaces/:workspace_id/model-test` sends one request of at most 16 output tokens to a Custom endpoint and stores
+nothing ([ConnectionTest](../../systems/apps/salix_llm/lib/salix_llm/connection_test.ex)). It answers the provider's status and message with the key and header values removed.
+
+A deployment can have no platform model. An Agent that follows the platform model then has none: the settings read says
+`workspace_agent_model_unavailable` for the Router and for the default Task model, and an input stops as `model_unavailable`.
+When a member adds a Custom Profile with a model to a Workspace whose Router has none, Comma selects that model for the Router,
+and for new Tasks if neither the platform nor the Workspace names one.
+
 A runtime choice is a Model Choice for a Worker on a Codex or Claude Code
 runtime. It holds a catalog model id that the runtime can run, the runtime provider
 and a reasoning effort. It has no endpoint or credential, because the runtime uses its own login.

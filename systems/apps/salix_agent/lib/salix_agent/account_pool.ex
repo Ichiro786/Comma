@@ -194,6 +194,8 @@ defmodule SalixAgent.AccountPool do
          {:ok, record} <- Store.get(tenant, id),
          true <- record["credential"] == "api_key",
          true <- record["disabled"] == false,
+         # A runtime makes and retries its own requests, without the key.
+         true <- record["idempotency_key"] != true,
          true <- provider in compatible_runtimes(Store.connection(record)["protocol"]),
          {:ok, %{"api_key" => api_key}} <- Store.open(tenant, id, record["credentials"]),
          true <- is_binary(api_key) and byte_size(api_key) > 0 do
@@ -353,7 +355,7 @@ defmodule SalixAgent.AccountPool do
   # What an API key's edit may change together: its name, its serving
   # `priority` and its key. One write applies them all or none; a new key
   # needs the Profile unbound, as replacing it alone does.
-  @key_edits ~w(name priority api_key)
+  @key_edits ~w(name priority api_key headers idempotency_key)
 
   def update(tenant, id, attrs) do
     Log.context([tenant_id: tenant, account_id: id], fn ->
@@ -511,24 +513,29 @@ defmodule SalixAgent.AccountPool do
              if is_binary(record["source"]),
                do: source_key(record["source"], key),
                else: {:error, :invalid_input}
-           end) do
-      new_key? = Map.has_key?(attrs, "api_key")
+           end),
+         {:ok, headers} <-
+           optional_edit(attrs, "headers", &extra_headers(record["source"], &1)),
+         {:ok, idempotent} <-
+           optional_edit(attrs, "idempotency_key", &idempotency(record["source"], &1)) do
+      new_secrets? = Map.has_key?(attrs, "api_key") or Map.has_key?(attrs, "headers")
 
       Store.update_edition(
         tenant,
         record["id"],
         attrs["version"],
         fn current ->
-          with {:ok, next} <- put_new_key(tenant, current, new_key?, key) do
+          with {:ok, next} <- put_new_secrets(tenant, current, key, headers) do
             next =
               next
               |> put_edit("name", name)
               |> put_edit("priority", priority)
+              |> put_edit("idempotency_key", idempotent)
 
             Store.update(tenant, next, current["version"])
           end
         end,
-        new_key?
+        new_secrets?
       )
     end
   end
@@ -540,13 +547,56 @@ defmodule SalixAgent.AccountPool do
   defp put_edit(record, _field, :keep), do: record
   defp put_edit(record, field, value), do: Map.put(record, field, value)
 
-  defp put_new_key(_tenant, current, false, _key), do: {:ok, current}
+  # A new key, new extra headers or both, sealed together; `:keep` leaves one.
+  defp put_new_secrets(_tenant, current, :keep, :keep), do: {:ok, current}
 
-  defp put_new_key(tenant, current, true, key) do
-    with {:ok, ciphertext} <- Store.seal(tenant, current["id"], key_credentials(key)) do
-      {:ok, current |> Map.put("credentials", ciphertext) |> put_key_hint(key)}
+  defp put_new_secrets(tenant, current, key, headers) do
+    with {:ok, stored} <- stored_secrets(tenant, current, key, headers),
+         secrets =
+           Map.merge(
+             key_credentials(if(key == :keep, do: stored["api_key"], else: key)),
+             header_credentials(if(headers == :keep, do: stored["headers"], else: headers))
+           ),
+         {:ok, ciphertext} <- Store.seal(tenant, current["id"], secrets) do
+      next = Map.put(current, "credentials", ciphertext)
+      next = if key == :keep, do: next, else: put_key_hint(next, key)
+      {:ok, if(headers == :keep, do: next, else: put_header_names(next, headers))}
     end
   end
+
+  # Only what is kept is read back: a new key replaces one that no longer opens.
+  defp stored_secrets(tenant, current, key, headers) do
+    if key == :keep or (headers == :keep and current["header_names"] not in [nil, []]),
+      do: Store.open(tenant, current["id"], current["credentials"]),
+      else: {:ok, %{}}
+  end
+
+  # Extra request headers are a Custom endpoint's alone. Their values may be
+  # secret, so they are sealed with the key and only their names are shown.
+  defp extra_headers(_source, headers) when headers in [nil, %{}], do: {:ok, %{}}
+
+  defp extra_headers("custom", headers) do
+    case SalixAgent.ModelDiscovery.extra_headers(headers) do
+      {:ok, headers} -> {:ok, headers}
+      _ -> {:error, :invalid_input}
+    end
+  end
+
+  defp extra_headers(_source, _headers), do: {:error, :invalid_input}
+
+  # Send a new `Idempotency-Key` with every request, and never retry one.
+  defp idempotency(_source, value) when value in [nil, false], do: {:ok, false}
+  defp idempotency("custom", true), do: {:ok, true}
+  defp idempotency(_source, _value), do: {:error, :invalid_input}
+
+  defp header_credentials(headers) when headers in [nil, %{}], do: %{}
+  defp header_credentials(headers), do: %{"headers" => headers}
+
+  defp put_header_names(record, headers) when headers in [nil, %{}],
+    do: Map.delete(record, "header_names")
+
+  defp put_header_names(record, headers),
+    do: Map.put(record, "header_names", headers |> Map.keys() |> Enum.sort())
 
   @priority_range -1000..1000
 
@@ -609,7 +659,8 @@ defmodule SalixAgent.AccountPool do
          do: Store.list_bindings(tenant, account_id, after_id)
   end
 
-  @source_fields ~w(credential_kind source name api_key base_url protocol models model_info priority)
+  @source_fields ~w(credential_kind source name api_key base_url protocol models model_info priority
+    headers idempotency_key)
   @wire %{
     "anthropic" => "anthropic_messages",
     "chat_completions" => "openai_completions",
@@ -624,6 +675,8 @@ defmodule SalixAgent.AccountPool do
          {:ok, key} <- source_key(attrs["source"], attrs["api_key"]),
          {:ok, name} <- provider_name(attrs["name"] || source["name"] <> " API Key"),
          {:ok, priority} <- optional_edit(attrs, "priority", &priority/1),
+         {:ok, headers} <- extra_headers(attrs["source"], attrs["headers"]),
+         {:ok, idempotent} <- idempotency(attrs["source"], attrs["idempotency_key"]),
          {:ok, endpoints} <- source_endpoints(source, attrs, tenant) do
       protocol = Enum.find(source["protocols"], &Map.has_key?(endpoints, &1))
       # Anthropic and an Anthropic-native Custom endpoint take `x-api-key`.
@@ -658,8 +711,11 @@ defmodule SalixAgent.AccountPool do
          }
          |> Map.merge(stored_connection(connection))
          |> put_key_hint(key)
+         |> put_header_names(headers)
          |> put_edit("priority", priority)
-         |> Map.merge(custom_models(attrs)), key_credentials(key)}
+         |> put_edit("idempotency_key", if(idempotent, do: true, else: :keep))
+         |> Map.merge(custom_models(attrs)),
+         Map.merge(key_credentials(key), header_credentials(headers))}
       end
     else
       {:error, _} = error -> error
@@ -1579,6 +1635,9 @@ defmodule SalixAgent.AccountPool do
 
   def dispatch(opts, call, started? \\ fn -> false end, identity \\ []) do
     cond do
+      unconfigured?(opts) ->
+        no_model()
+
       platform_record_only?(opts) and not platform_record_route_allowed?(opts) ->
         platform_record_only_error("non_platform_route")
 
@@ -2587,6 +2646,33 @@ defmodule SalixAgent.AccountPool do
   defp unavailable(model),
     do: SalixAgent.LLM.Error.http("catalog", 503, "no enabled profile serves #{model}")
 
+  defp unconfigured?(opts) when is_map(opts),
+    do: opts["model_unconfigured"] == true or opts[:model_unconfigured] == true
+
+  defp unconfigured?(opts) when is_list(opts),
+    do: Keyword.keyword?(opts) and Keyword.get(opts, :model_unconfigured) == true
+
+  defp unconfigured?(_opts), do: false
+
+  # There is no model at all: the input stops as `model_unavailable`, which
+  # tells the member to set one, and a retry would fail the same way.
+  defp no_model do
+    {:error, meta} =
+      SalixAgent.LLM.Error.http(
+        "catalog",
+        503,
+        "no model is set up: add a model profile in Settings > Model & API"
+      )
+
+    {:error,
+     Map.merge(meta, %{
+       "error_class" => "billing_unavailable",
+       "reason" => "model_unavailable",
+       "retryable" => false,
+       "no_model" => true
+     })}
+  end
+
   # No Profile of the Tenant may serve the model at all: the choice needs a
   # Profile, pay-per-use or another model, and a retry fails the same way. It
   # stops the input as `model_unavailable`, which tells the member to change
@@ -2900,7 +2986,7 @@ defmodule SalixAgent.AccountPool do
   # Endpoint, credential and header fields a Profile's route replaces. The
   # rest of `base` is per-request runtime settings (streaming callbacks,
   # prompt_cache_key, transport_retry, response_format) and passes through.
-  @route_fields ~w(api_key api_key_env auth_token auth_token_env default_headers
+  @route_fields ~w(api_key api_key_env auth_token auth_token_env default_headers idempotency_key
     provider protocol base_url transport account_pool account_pool_tenant account_pin)
 
   # A plan's pool route on top of the request's own settings.
@@ -2925,11 +3011,32 @@ defmodule SalixAgent.AccountPool do
     case Store.open(tenant, record["id"], record["credentials"]) do
       {:ok, credentials} when is_map(credentials) ->
         credentials = renew_console(tenant, record, credentials)
-        key_opts(base, record, request, protocol, credentials["api_key"], scope)
+
+        base
+        |> key_opts(record, request, protocol, credentials["api_key"], scope)
+        |> put_endpoint_options(record, credentials)
 
       _ ->
         nil
     end
+  end
+
+  # A Custom Profile's extra headers and idempotency rule.
+  defp put_endpoint_options(nil, _record, _credentials), do: nil
+
+  defp put_endpoint_options(opts, record, credentials) do
+    opts =
+      case credentials["headers"] do
+        %{} = headers ->
+          Map.update(opts, "default_headers", headers, &Map.merge(&1 || %{}, headers))
+
+        _ ->
+          opts
+      end
+
+    if record["idempotency_key"] == true,
+      do: Map.put(opts, "idempotency_key", true),
+      else: opts
   end
 
   # ── OpenCode Go signed in with an OpenCode Console account ──────────────
@@ -3383,9 +3490,13 @@ defmodule SalixAgent.AccountPool do
   # Another Profile helps only when this one could not take the request: its
   # credential, quota or route was refused, or the provider was down. A timeout
   # may have done the work already, and a request error would recur anywhere.
+  # A provider that may have charged the request (`no_retry`) and then failed
+  # is not followed by another Profile; a refused request is.
   defp fail_over?(%{} = meta) do
     status = meta["status"] || meta[:status]
-    status in [401, 402, 403, 404, 429] or status in [500, 502, 503, 529]
+
+    status in [401, 402, 403, 404, 429] or
+      (status in [500, 502, 503, 529] and meta["no_retry"] != true)
   end
 
   defp fail_over?(_), do: false

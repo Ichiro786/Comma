@@ -11,6 +11,9 @@ defmodule Salix.Composio do
   Composio; client-level failures pass through as `{:error, message}`.
   """
 
+  @doc "Whether the tenant has Composio: its own settings or the deployment's."
+  def configured?(tenant_id), do: settings().get(tenant_id) != {:error, :not_configured}
+
   @doc """
   The group's Composio connected accounts (raw account maps: `"id"`,
   `"toolkit"` → slug, `"status"`, ...). Token material is never included.

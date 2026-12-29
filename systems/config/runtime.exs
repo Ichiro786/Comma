@@ -1394,6 +1394,27 @@ if is_binary(comma_google_web_client_secret) and comma_google_web_client_secret 
   config :comma_core, :google_auth, web_client_secret: comma_google_web_client_secret
 end
 
+# A deployment's own Google OAuth client for plugin connections, the redirect URI
+# registered with it, and the Workspace scopes to ask (selfhost/configure.py).
+google_oauth = fn keys -> SalixStore.ConfigJson.get(salix_config, ["oauth", "google" | keys]) end
+
+if is_binary(google_oauth.(["client_id"])) and is_binary(google_oauth.(["client_secret"])) do
+  config :salix_web, :default_oauth_apps, %{
+    "google" => %{
+      "client_id" => google_oauth.(["client_id"]),
+      "client_secret" => google_oauth.(["client_secret"])
+    }
+  }
+end
+
+if is_binary(google_oauth.(["redirect_uri"])) and google_oauth.(["redirect_uri"]) != "" do
+  config :salix_web, :oauth_redirect_uris, %{"google" => google_oauth.(["redirect_uri"])}
+end
+
+if match?([_ | _], google_oauth.(["scopes"])) do
+  config :salix_web, :google_workspace_scopes, google_oauth.(["scopes"])
+end
+
 signup_cap =
   SalixStore.ConfigJson.integer(salix_config, ~w(comma billing signup_credit_daily_cap_usd)) ||
     2_000

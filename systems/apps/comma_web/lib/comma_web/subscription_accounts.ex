@@ -21,7 +21,10 @@ defmodule CommaWeb.SubscriptionAccounts do
       do:
         AccountPool.create(
           tenant,
-          Map.take(attrs, ~w(credential_kind source name api_key base_url protocol models))
+          Map.take(
+            attrs,
+            ~w(credential_kind source name api_key base_url protocol models headers idempotency_key)
+          )
         )
 
   def create(_, _), do: {:error, :invalid_input}
@@ -31,12 +34,18 @@ defmodule CommaWeb.SubscriptionAccounts do
          (not Map.has_key?(attrs, "credentials") or is_map(attrs["credentials"])) and
          (not Map.has_key?(attrs, "name") or is_binary(attrs["name"])) and
          (not Map.has_key?(attrs, "api_key") or is_binary(attrs["api_key"])) and
+         (not Map.has_key?(attrs, "headers") or is_map(attrs["headers"])) and
+         (not Map.has_key?(attrs, "idempotency_key") or is_boolean(attrs["idempotency_key"])) and
          (not Map.has_key?(attrs, "disabled_models") or is_list(attrs["disabled_models"])) and
          (not Map.has_key?(attrs, "use_credits") or is_boolean(attrs["use_credits"])) do
       AccountPool.update(
         tenant,
         id,
-        Map.take(attrs, ~w(version disabled credentials name api_key disabled_models use_credits))
+        Map.take(
+          attrs,
+          ~w(version disabled credentials name api_key headers idempotency_key disabled_models
+            use_credits)
+        )
       )
     else
       {:error, :invalid_input}

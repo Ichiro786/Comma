@@ -33,6 +33,10 @@ defmodule SalixLlm.ProviderConfig do
   (omits explicit `ttl`, using Anthropic's 5-minute default) or `"1h"`.
   Short-lived Workers default to `"5m"`; Routers keep `"1h"`.
 
+  `idempotency_key` (`true` only) is for a provider that charges each request
+  it receives: every HTTP request carries a new `Idempotency-Key`, and none is
+  sent a second time (`SalixLlm.Http`).
+
   `prompt_cache_key` (OpenAI protocols only) is sent verbatim on Responses and
   Chat Completions requests. `SalixAgent.LLM` derives one stable key per
   session so that every round of a conversation lands on the same provider
@@ -61,7 +65,8 @@ defmodule SalixLlm.ProviderConfig do
           prompt_cache_ttl: String.t() | nil,
           thinking_replay_after: integer() | :all | nil,
           default_headers: %{optional(String.t()) => String.t()},
-          public_egress_only: boolean() | nil
+          public_egress_only: boolean() | nil,
+          idempotency_key: true | nil
         }
 
   @spec resolve(map() | keyword() | nil) :: t()
@@ -78,6 +83,7 @@ defmodule SalixLlm.ProviderConfig do
     SalixVerifiedKernel.Provider.call(:config, {data, resolve_key(o), resolve_auth_token(o)})
     |> Map.put(:transport, if(is_function(o["transport"], 2), do: o["transport"]))
     |> Map.put(:public_egress_only, public_egress_only(o))
+    |> then(&if(o["idempotency_key"] == true, do: Map.put(&1, :idempotency_key, true), else: &1))
   end
 
   # The egress gate's own trust rule (SalixLlm.Http): a member's route answers

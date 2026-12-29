@@ -25,6 +25,11 @@ The first build downloads public toolchains and dependencies. Allow enough disk 
 
 An instance model key is not necessary. With no `COMMA_LLM_API_KEY`, the instance has no model.
 Workspaces are still created. Each person adds a model profile in Settings > Model & API before chat.
+
+A profile can use any OpenAI-compatible endpoint with a public `https` address. Choose Custom, then enter the base URL, the model ID
+and the API key. Use Test connection to see the provider's answer. Turn on Send Idempotency-Key for a provider that charges each
+request: each request then gets a new key, and Comma does not retry it. The Quotum choice fills these fields except the key.
+Enter the key only in this form. Do not put it in `.env` or in server configuration.
 Provider calls use your account and can incur provider charges.
 Each new self-hosted Workspace gets the unlimited-metered entitlement.
 Comma records usage without Stripe or Comma credit purchases. Authorization and interaction budgets still apply.

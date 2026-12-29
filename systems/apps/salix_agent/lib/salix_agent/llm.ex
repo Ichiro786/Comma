@@ -973,7 +973,11 @@ defmodule SalixAgent.LLM do
 
   defp mark_output(llm_opts, _key, _output), do: llm_opts
 
-  defp metering_disabled?(llm_opts), do: opt(llm_opts, :metering_disabled) == true
+  # A request with no model reaches no provider, so there is nothing to meter.
+  defp metering_disabled?(llm_opts),
+    do:
+      opt(llm_opts, :metering_disabled) == true or
+        opt(llm_opts, :model_unconfigured) == true
 
   # A provider account that has run out cannot be fixed by retrying or by Comma
   # credits. When the member funds it (their own key, which every tenant-scoped
