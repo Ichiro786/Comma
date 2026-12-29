@@ -277,10 +277,13 @@ COPY scripts/mix-build-cache.mjs /usr/local/lib/mix-build-cache.mjs
 # which bundles each app's priv/. Harmless when the subsystem isn't run.
 # The builder's cache keeps the binaries, named by version, so a rebuild does
 # not depend on GitHub release downloads.
+# curl fetches Tailwind: the Hex installer refuses GitHub's certificate chain
+# (max_path_length_reached). TAILWIND_VERSION is the version config.exs pins.
 # The Mix build cache keeps _build of the last successful build on the same
 # dependency layer, and the sources it compiled, so `mix compile` recompiles
 # only what changed (scripts/mix-build-cache.mjs). The release is always
 # written again from the compiled build.
+ARG TAILWIND_VERSION=3.4.13
 RUN --mount=type=cache,target=/root/.cache/comma-mix-assets,sharing=locked \
     --mount=type=cache,id=comma-mix-build-prod,target=/root/.cache/comma-mix-build,sharing=locked \
     key="$(cat .deps-layer-id)" \
@@ -289,6 +292,13 @@ RUN --mount=type=cache,target=/root/.cache/comma-mix-assets,sharing=locked \
       /app/config /app/apps /app/rel /resources \
     && mkdir -p _build \
     && find /root/.cache/comma-mix-assets -maxdepth 1 -type f -exec cp -p {} _build/ \; \
+    && target="linux-$(dpkg --print-architecture | sed 's/amd64/x64/')" \
+    && tailwind="_build/tailwind-$target-$TAILWIND_VERSION" \
+    && if [ ! -x "$tailwind" ]; then \
+         curl --proto '=https' --tlsv1.2 -fsSL -o "$tailwind.part" \
+           "https://github.com/tailwindlabs/tailwindcss/releases/download/v$TAILWIND_VERSION/tailwindcss-$target" \
+         && chmod +x "$tailwind.part" && mv "$tailwind.part" "$tailwind"; \
+       fi \
     && mix assets.setup \
     && cp -p _build/tailwind-* _build/esbuild-* /root/.cache/comma-mix-assets/ \
     && mix assets.deploy \
