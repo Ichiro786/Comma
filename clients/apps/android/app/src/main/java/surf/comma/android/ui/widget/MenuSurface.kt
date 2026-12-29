@@ -16,15 +16,24 @@ import surf.comma.android.ui.theme.SurfaceSpec
  * A menu's [card] at [place] in [anchor]'s window, on the shared surface: over the page on its glass, or in a popup
  * on the solid one. It stretches out of the anchor and goes back into it, and back takes it along.
  */
-internal class MenuSurface(private val anchor: View, private val card: View, private val place: RectF) {
+internal class MenuSurface(
+    private val anchor: View,
+    private val card: View,
+    private val place: RectF,
+    /** The card's height: its content's, or a fixed one for a card whose content scrolls. */
+    height: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
+) {
     private val context = anchor.context
     private val radius = context.dpf(SurfaceSpec.MENU_RADIUS_DP)
     // A popup window clips what it draws, so the frame leaves room for the card's whole shadow; it falls further below
     // the card than above or beside it.
     private val side = context.dp(SHADOW_SIDE_DP)
     private val top = context.dp(SHADOW_TOP_DP)
+    // Inside the frame's `apply` below, `top` was the frame's own, zero: menus sit that much above their place, and a
+    // short one keeps that look. A card as tall as the room beside its anchor must sit where it is put.
+    private val above = if (height == ViewGroup.LayoutParams.WRAP_CONTENT) 0 else top
     private val frame = FrameLayout(context).apply {
-        setPadding(side, top, side, context.dp(SHADOW_BOTTOM_DP))
+        setPadding(side, above, side, context.dp(SHADOW_BOTTOM_DP))
         clipChildren = false
         clipToPadding = false
         // A tap in the shadow room is a tap outside the card.
@@ -40,7 +49,7 @@ internal class MenuSurface(private val anchor: View, private val card: View, pri
         card.solidSurface(radius)
         card.isClickable = true
         card.elevation = context.dpf(ELEVATION_DP)
-        frame.addView(card, FrameLayout.LayoutParams(place.width().toInt(), ViewGroup.LayoutParams.WRAP_CONTENT))
+        frame.addView(card, FrameLayout.LayoutParams(place.width().toInt(), height))
     }
 
     /** On screen, for a menu that then moves by itself. */

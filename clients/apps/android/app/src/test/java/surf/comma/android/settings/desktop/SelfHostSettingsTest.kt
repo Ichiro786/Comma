@@ -2,8 +2,10 @@ package surf.comma.android.settings.desktop
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import android.widget.EditText
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -23,6 +25,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import surf.comma.android.R
+import surf.comma.android.scroll.widget.ScrollContainer
 import java.io.File
 
 // Settings on a self-hosted server with no model and no Google app. Invented test data only.
@@ -102,6 +105,43 @@ class SelfHostSettingsTest {
         assertEquals("officina-deepseek-v4-1-flash-1214-uncensored", tested.getString("model"))
         assertEquals("officina-deepseek-v4-1-flash-1214-uncensored", created.getJSONArray("models").getString(0))
         assertEquals("custom", created.getString("source"))
+    }
+
+    @Test fun `the whole provider list scrolls, down to Quotum at its end`() {
+        val names = listOf("OpenAI", "Anthropic", "Google", "xAI", "Mistral", "DeepSeek", "Qwen", "Kimi", "Z.ai", "MiniMax",
+            "Xiaomi", "Ant Ling", "Qwen (China)", "Kimi (China)", "Z.ai Coding (China)", "MiniMax (China)", "OpenRouter",
+            "Vercel AI Gateway", "OpenCode", "OpenCode Go", "Cloudflare AI Gateway", "Azure OpenAI", "Groq", "Together",
+            "Fireworks", "Cerebras", "Hugging Face", "NVIDIA", "Baseten", "Cloudflare Workers AI", "Ollama", "Custom")
+        val presets = JSONArray()
+        names.forEach { presets.put(json("id" to it, "name" to it, "keySource" to "custom")) }
+        presets.put(quotum)
+        h.core.publish("models", noModel().put("presets", presets))
+        val model = ModelsModel(h.scope).apply { follow() }
+        val page = show(AddModelAccountPage(desktopContext(activity, h), model).view)
+        // The solid menu draws into a picture; the glass one needs the GPU.
+        surf.comma.android.ui.widget.LiquidGlass.enabled = false
+        tap(page, activity.getString(R.string.ds_models_choose_provider))
+
+        val menu = WindowInspector.getGlobalWindowViews().last { root -> all(root).any { it is ScrollContainer && it.isShown } && root !== activity.window.decorView }
+        val scroll = all(menu).filterIsInstance<ScrollContainer>().single()
+        scroll.fullScroll(View.FOCUS_DOWN)
+        settle()
+        val last = all(menu).first { it.contentDescription == "Quotum" }
+        val viewport = Rect().also(scroll::getGlobalVisibleRect)
+        val row = Rect().also(last::getGlobalVisibleRect)
+        assertTrue("$row is not all inside $viewport", viewport.contains(row) && row.height() == last.height)
+
+        val bitmap = Bitmap.createBitmap(page.rootView.width, page.rootView.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap).apply { drawColor(activity.getColor(R.color.token_bg_primary)) }
+        activity.window.decorView.draw(canvas)
+        val at = IntArray(2).also(menu::getLocationOnScreen)
+        canvas.translate(at[0].toFloat(), at[1].toFloat())
+        menu.draw(canvas)
+        File("build/surfaces").apply { mkdirs() }.resolve("provider-menu-bottom.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+        last.performClick()
+        settle()
+        assertEquals("https://api.quotum.org/v1", field(page, activity.getString(R.string.ds_models_endpoint)).text.toString())
     }
 
     @Test fun `a plugin the server has not set up says so instead of connecting`() {

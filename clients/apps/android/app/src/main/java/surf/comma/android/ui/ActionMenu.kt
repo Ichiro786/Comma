@@ -8,10 +8,12 @@ import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.annotation.DrawableRes
 import surf.comma.android.R
+import surf.comma.android.scroll.widget.ScrollContainer
 import surf.comma.android.ui.kit.dp
 import surf.comma.android.ui.kit.label
 import surf.comma.android.ui.kit.pressedFill
@@ -25,7 +27,8 @@ import surf.comma.android.ui.widget.MenuSurface
  * A menu as the iOS app's context and toolbar menus draw it: a rounded card of rows, each its title with the
  * glyph at the trailing edge, groups split by a thicker rule, destructive rows in red, a check on a chosen row and
  * disabled rows greyed. It is a [MenuSurface], or grows out of a small glass control as its own shape; a
- * long press opens it with a tick. Choosing a row closes the menu first, then acts.
+ * long press opens it with a tick. Choosing a row closes the menu first, then acts. A menu taller than the screen
+ * takes the room beside its anchor and scrolls its rows, starting where the checked one shows.
  */
 class ActionMenu(private val context: Context) {
     private sealed interface Entry
@@ -73,6 +76,7 @@ class ActionMenu(private val context: Context) {
         var dismiss: () -> Unit = {}
         // A choice menu keeps its titles in one column whether or not a row is checked.
         val checkColumn = entries.any { it is Item && it.checked }
+        var checkedRow: View? = null
         entries.dropLastWhile { it == Divider }.forEach { entry ->
             when (entry) {
                 Divider -> rows.addView(View(context).apply { setBackgroundColor(context.getColor(R.color.token_bg_tertiary)) },
@@ -81,12 +85,18 @@ class ActionMenu(private val context: Context) {
                     text = entry.title
                     setPadding(context.dp(16), context.dp(10), context.dp(14), context.dp(4))
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                is Item -> rows.addView(row(entry, { dismiss() }, checkColumn), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                is Item -> rows.addView(row(entry, { dismiss() }, checkColumn).also { if (entry.checked && checkedRow == null) checkedRow = it },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
         }
         list.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        val card = list.measuredHeight
+        val full = list.measuredHeight
         val screen = Rect().also { anchor.getWindowVisibleDisplayFrame(it) }
+        // The frame may reach under the system bars and the keyboard; a row there cannot be tapped.
+        anchor.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())?.let {
+            screen.top = maxOf(screen.top, it.top)
+            screen.bottom = minOf(screen.bottom, anchor.rootView.height - it.bottom)
+        }
         val location = IntArray(2).also(anchor::getLocationInWindow)
         val anchorWidth = if (at == null) anchor.width else 0
         val anchorHeight = if (at == null) anchor.height else 0
@@ -98,6 +108,29 @@ class ActionMenu(private val context: Context) {
         val restX = location[0] + anchor.width * anchor.scaleX / 2f - anchor.width / 2f
         val restY = location[1] + anchor.height * anchor.scaleY / 2f - anchor.height / 2f
         val rest = RectF(restX, restY, restX + anchor.width, restY + anchor.height)
+        // A menu taller than the screen takes the roomier side of its anchor, or the whole screen where neither side
+        // holds a few rows. A shorter one keeps its height.
+        var card = full
+        if (full > screen.height() - edge * 2) {
+            val under = screen.bottom - edge - (if (morphs) rest.top.toInt() else location[1] + anchorHeight + gap)
+            val over = (if (morphs) rest.bottom.toInt() else location[1] - gap) - (screen.top + edge)
+            val side = maxOf(under, over)
+            val room = if (side >= context.dp(MIN_SCROLL_DP)) side else screen.height() - edge * 2
+            card = peeking(rows, minOf(room, screen.height() - edge * 2))
+        }
+        val scroll = if (card == full) null else ScrollContainer(context).also { scroll ->
+            list.removeView(rows)
+            scroll.addView(rows)
+            list.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, card))
+            checkedRow?.let { row ->
+                val top = (0 until rows.indexOfChild(row)).sumOf { rows.getChildAt(it).measuredHeight }
+                if (top + row.measuredHeight > card) {
+                    scroll.scrollOffset = (top + row.measuredHeight / 2 - card / 2).coerceAtMost(full - card)
+                }
+            }
+        }
+        // What the card shows its rows through, and what a morph clips.
+        val body: View = scroll ?: rows
         // The card's own place: under the anchor's trailing edge, or over the anchor when there is no room below.
         val below = (if (morphs) rest.top.toInt() + card else location[1] + anchorHeight + gap + card) + edge <= screen.bottom
         val clampX = { x: Int -> x.coerceIn(screen.left + edge, maxOf(screen.left + edge, screen.right - width - edge)) }
@@ -109,7 +142,7 @@ class ActionMenu(private val context: Context) {
             else -> location[1] - gap - card
         }.coerceAtLeast(screen.top + edge)
         val placed = RectF(cardX.toFloat(), cardY.toFloat(), (cardX + width).toFloat(), (cardY + card).toFloat())
-        val surface = MenuSurface(anchor, list, placed)
+        val surface = MenuSurface(anchor, list, placed, if (scroll == null) ViewGroup.LayoutParams.WRAP_CONTENT else card)
         dismiss = surface::dismiss
         val layer = surface.layer
         if (layer == null || !morphs) {
@@ -126,16 +159,31 @@ class ActionMenu(private val context: Context) {
             offset(-placed.left, -placed.top)
             intersect(whole)
         }
-        val morph = GlassMenuMorph(list, rows, anchor, backdrop, start, whole, radius)
+        val morph = GlassMenuMorph(list, body, anchor, backdrop, start, whole, radius)
         // The light follows no shape on its way there; the glass's own rim does.
         list.foreground = null
         // The glass draws the shadow past the card, so only the rows are clipped.
         list.clipToOutline = false
         list.elevation = 0f
-        rows.outlineProvider = morph
-        rows.clipToOutline = true
+        body.outlineProvider = morph
+        body.clipToOutline = true
         layer.morph = morph
         morph.open()
+    }
+
+    /** [room], or a little less so that it ends inside a row: the cut row says there is more below. */
+    private fun peeking(rows: LinearLayout, room: Int): Int {
+        var top = 0
+        for (i in 0 until rows.childCount) {
+            val height = rows.getChildAt(i).measuredHeight
+            if (top + height >= room) {
+                val half = top + height / 2
+                if (half <= room || i == 0) return minOf(half, room)
+                return top - rows.getChildAt(i - 1).measuredHeight / 2
+            }
+            top += height
+        }
+        return room
     }
 
     private fun row(item: Item, dismiss: () -> Unit, checkColumn: Boolean): View {
@@ -190,5 +238,7 @@ class ActionMenu(private val context: Context) {
         const val WIDTH_DP = 240
         const val MORPH_ANCHOR_DP = 64
         const val MORPH_RADIUS_DP = 26
+        /** The least height worth scrolling beside an anchor; with less, a long menu takes the whole screen. */
+        const val MIN_SCROLL_DP = 240
     }
 }
