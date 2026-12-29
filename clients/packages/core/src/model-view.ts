@@ -170,6 +170,22 @@ const knownPresets: readonly ProviderPreset[] = [
     keyOptional: true,
     discover: { placeholder: "https://api.example.com/v1" },
   }),
+  // A Custom endpoint that bills every request it receives: each one is named
+  // with an Idempotency-Key and none is retried. Only the key is left to paste.
+  preset("local", "quotum", "custom", {
+    keySource: "custom",
+    name: "Quotum",
+    baseUrl: true,
+    discover: {
+      protocol: "chat_completions",
+      placeholder: "https://api.quotum.org/v1",
+    },
+    defaults: {
+      baseUrl: "https://api.quotum.org/v1",
+      model: "officina-deepseek-v4-1-flash-1214-uncensored",
+      idempotencyKey: true,
+    },
+  }),
 ];
 
 /**

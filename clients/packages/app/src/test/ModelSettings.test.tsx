@@ -904,6 +904,70 @@ it("connects Ollama as an endpoint whose models are listed, and says the first p
   await waitFor(() => expect(row("profile-ollama")).toBeInTheDocument());
 });
 
+it("fills a Quotum profile in but for its key, tests it, and adds it with an Idempotency-Key", async () => {
+  const state: State = { profiles: [] };
+  const t = await openModels(state, {
+    "models.testProfile": () => ({
+      ok: false,
+      reason: "payment_required",
+      status: 402,
+    }),
+    "models.createProfile": () => ollama,
+  });
+  await t.user.click(screen.getByRole("button", { name: "Add profile" }));
+  await t.user.click(
+    within(screen.getByRole("region", { name: "Other" })).getByRole("button", {
+      name: "Quotum",
+    })
+  );
+  const form = settingsContent();
+  const baseUrl = "https://api.quotum.org/v1";
+  const model = "officina-deepseek-v4-1-flash-1214-uncensored";
+  expect(form.getByRole("textbox", { name: "Base URL" })).toHaveValue(baseUrl);
+  expect(form.getByRole("textbox", { name: "Model ID" })).toHaveValue(model);
+  expect(form.getByRole("switch", { name: "Send Idempotency-Key" })).toBeChecked();
+  await t.user.click(form.getByLabelText("API key"));
+  await t.user.paste("test-key-0123456789");
+
+  await t.user.click(form.getByRole("button", { name: "Test connection" }));
+  expect(
+    await form.findByText("The provider asks for payment or more quota (402).", {
+      exact: false,
+    })
+  ).toBeInTheDocument();
+  const endpoint = {
+    workspace,
+    base_url: baseUrl,
+    protocol: "chat_completions",
+    api_key: "test-key-0123456789",
+    idempotency_key: true,
+  };
+  expect(t.called("models.testProfile")).toEqual([{ ...endpoint, model }]);
+
+  await t.user.click(form.getByRole("button", { name: "Connect" }));
+  expect(t.called("models.createProfile")).toEqual([
+    {
+      ...endpoint,
+      source: "custom",
+      name: "Quotum",
+      discover: true,
+      models: [model],
+    },
+  ]);
+});
+
+it("says a server without a model needs a profile", async () => {
+  await openModels({
+    profiles: [],
+    router: { ...router, unavailable: "workspace_agent_model_unavailable" },
+  });
+  expect(
+    within(row("router")).getByText("Add a model profile to chat.")
+  ).toBeInTheDocument();
+  expect(routerPicker()).toHaveTextContent("No model");
+  expect(screen.getByRole("button", { name: "Add profile" })).toBeEnabled();
+});
+
 it("asks after a profile is added, and Not now turns it off again", async () => {
   const state: State = { profiles: [] };
   const t = await openModels(state, {

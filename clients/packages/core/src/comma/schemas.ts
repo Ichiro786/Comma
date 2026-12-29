@@ -93,6 +93,8 @@ export const pluginSchema = lazySchema(() =>
       credentialSetup: pluginCredentialSetupSchema.nullable().optional(),
       toolGroups: z.boolean().optional(),
       stations: z.boolean().optional(),
+      // "missing": the server has no app or service this plugin connects through.
+      serverSetup: z.string().optional(),
       mcps: z.array(pluginResourceSchema),
       skills: z.array(pluginResourceSchema),
     })
@@ -1913,7 +1915,11 @@ export const taskModelSelectionSchema = lazySchema(() =>
 );
 
 export const taskModelSchema = lazySchema(() =>
-  z.object({ selection: taskModelSelectionSchema })
+  z.object({
+    selection: taskModelSelectionSchema,
+    // Set when the deployment has no model for a choice that follows it.
+    unavailable: z.string().optional(),
+  })
 );
 
 /**
@@ -1969,6 +1975,16 @@ export const wireReplyStyleSchema = lazySchema(() =>
     .transform((style) => (style === "concise" ? ("chat" as const) : style))
 );
 
+/** What the provider answered a model connection test. */
+export const modelTestSchema = lazySchema(() =>
+  z.object({
+    ok: z.boolean(),
+    reason: z.string().optional(),
+    status: z.number().int().optional(),
+    detail: z.string().max(1000).optional(),
+  })
+);
+
 const settingsAgentSchema = lazySchema(() =>
   z.object({
     agent_id: z.string(),
@@ -1977,6 +1993,8 @@ const settingsAgentSchema = lazySchema(() =>
     reply_style: wireReplyStyleSchema.optional().catch(undefined),
     selection: agentSelectionSchema.optional(),
     model: z.string().nullable().optional(),
+    // Why the Agent has no model: a member has to add a model profile first.
+    unavailable: z.string().optional(),
     model_display_name: z.string().nullable().optional(),
     reasoning_effort: z.string().nullable().optional(),
     runtime: z
@@ -2014,6 +2032,8 @@ export const modelProfileSchema = lazySchema(() =>
     status: z.string(),
     version: z.string(),
     models: z.array(z.string()).max(500).nullable().optional(),
+    idempotency_key: z.boolean().optional(),
+    header_names: z.array(z.string()).max(10).optional(),
     model_info: z
       .record(
         z.string(),

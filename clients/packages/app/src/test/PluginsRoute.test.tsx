@@ -536,6 +536,17 @@ describe("PluginsRoute", () => {
     expect(harness.navigate).not.toHaveBeenCalled();
   });
 
+  it("says a plugin is not set up on this server instead of offering to add it", async () => {
+    say({
+      catalog: withPlugin({ ...linearPlugin, serverSetup: "missing" }),
+    });
+    render(<PluginsRoute />);
+    await flush();
+
+    expect(screen.getByText("Not set up on this server")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Add Linear" })).toBeNull();
+  });
+
   it("keeps a plugin uninstalled until its install authorization completes", async () => {
     const user = setupUser();
     const firstInstall = pendingInstall();

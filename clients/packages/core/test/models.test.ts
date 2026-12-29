@@ -275,6 +275,7 @@ describe("Settings › Model & API", () => {
       "github-copilot",
       "ollama",
       "custom",
+      "quotum",
     ]);
     expect(value.presets[0]).toMatchObject({
       keySource: "openai",
@@ -592,6 +593,62 @@ describe("Settings › Model & API", () => {
     await t.time.pass(100);
     await none;
     expect(t.api.seen("POST", profilesPath)).toHaveLength(1);
+  });
+
+  it("adds a Custom endpoint's named model without listing, with its headers and Idempotency-Key", async () => {
+    const t = setup({ profiles: [] });
+    t.api.on("POST", `${base}/model-test`, () =>
+      json(200, { ok: false, reason: "rate_limited", status: 429 })
+    );
+    t.api.on("POST", profilesPath, (request: SeenRequest) =>
+      json(201, {
+        ...(request.body as Json),
+        headers: undefined,
+        header_names: ["X-Team"],
+        id: "profile-new",
+        disabled: false,
+        status: "active",
+        version: "v1",
+      })
+    );
+    t.watch<ModelsValue>({ topic: "models", prefer: WS });
+    await t.time.pass(100);
+    const endpoint = {
+      base_url: "https://llm.example.com/v1",
+      protocol: "chat_completions" as const,
+      api_key: "sk-test-0123456789",
+      headers: { "X-Team": "blue" },
+      idempotency_key: true,
+    };
+    const tested = t.client.call("models.testProfile", {
+      workspace: WS,
+      ...endpoint,
+      model: "my-model",
+    });
+    await t.time.pass(100);
+    expect(await tested).toEqual({ ok: false, reason: "rate_limited", status: 429 });
+    expect(t.api.seen("POST", `${base}/model-test`)[0]!.body).toEqual({
+      ...endpoint,
+      model: "my-model",
+    });
+
+    const created = t.client.call("models.createProfile", {
+      workspace: WS,
+      source: "custom",
+      discover: true,
+      models: ["my-model"],
+      ...endpoint,
+    });
+    await t.time.pass(100);
+    await created;
+    expect(t.api.seen("POST", `${base}/model-discovery`)).toHaveLength(0);
+    expect(t.api.seen("POST", profilesPath)[0]!.body).toEqual({
+      credential_kind: "provider_api_key",
+      source: "custom",
+      name: "llm.example.com",
+      models: ["my-model"],
+      ...endpoint,
+    });
   });
 
   it("reads again which runtimes a sandbox can run after an API key is added, turned off or removed", async () => {

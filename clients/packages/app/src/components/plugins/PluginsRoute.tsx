@@ -249,7 +249,12 @@ export function PluginsRoute() {
       )
       .map((plugin) => plugin.id)
   );
-  const pluginDefinitions = state.plugins.map(toPluginDefinition);
+  const pluginDefinitions = state.plugins.map((plugin) => ({
+    ...toPluginDefinition(plugin),
+    ...(plugin.serverSetup === "missing" && !plugin.installed
+      ? { unavailable: messages.plugins_not_set_up() }
+      : {}),
+  }));
   const definitionById = new Map(
     pluginDefinitions.map((plugin) => [plugin.id, plugin])
   );

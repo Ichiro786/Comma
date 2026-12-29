@@ -571,6 +571,8 @@ export interface Plugin {
   toolGroups?: boolean | undefined;
   /** It connects still.fail stations, listed and disconnected one by one (`pluginStations`). */
   stations?: boolean | undefined;
+  /** "missing": the server has no app or service this plugin connects through, so it cannot be installed. */
+  serverSetup?: string | undefined;
   mcps: { id: string; name: string }[];
   skills: { id: string; name: string }[];
 }
@@ -4979,6 +4981,14 @@ export interface CodingTaskKeepalive {
 /** How the Router writes to people: default concise answers, or casual chat messages. */
 export type ReplyStyle = "default" | "chat";
 
+/** `reason`: unauthorized, payment_required, not_found, conflict, rate_limited, unavailable, rejected, unreachable or timeout. */
+export interface ModelTestResult {
+  ok: boolean;
+  reason?: string | undefined;
+  status?: number | undefined;
+  detail?: string | undefined;
+}
+
 export interface SettingsAgent {
   agent_id: string;
   name: string;
@@ -4988,6 +4998,8 @@ export interface SettingsAgent {
   selection?: AgentSelection | undefined;
   /** The model in effect, for choices the catalog does not describe. */
   model?: string | null | undefined;
+  /** Why it has no model: a member has to add a model profile first. */
+  unavailable?: string | undefined;
   model_display_name?: string | null | undefined;
   reasoning_effort?: string | null | undefined;
   /** Set for workers that run in an external runtime, such as Codex on a VM. */
@@ -4999,8 +5011,8 @@ export interface SettingsAgent {
 export interface AgentModels {
   workspace_id: string;
   agents: { router: SettingsAgent };
-  /** The workspace's default Task model. */
-  task_model: { selection: TaskModelSelection };
+  /** The workspace's default Task model; `unavailable` when it follows a model the deployment does not have. */
+  task_model: { selection: TaskModelSelection; unavailable?: string | undefined };
   /** The catalog models a Team Workspace can run on the platform. Absent in other Workspaces. */
   cloud_task_model_ids?: string[] | undefined;
   /**
@@ -5029,6 +5041,10 @@ export interface ModelProfile {
   name?: string | null | undefined;
   email?: string | null | undefined;
   key_hint?: string | null | undefined;
+  /** A Custom endpoint sends a new `Idempotency-Key` with each request and never retries one. */
+  idempotency_key?: boolean | undefined;
+  /** The names of a Custom endpoint's extra request headers; their values stay on the server. */
+  header_names?: string[] | undefined;
   disabled: boolean;
   status: string;
   version: string;
@@ -5190,6 +5206,8 @@ export interface ProviderPreset {
   keyOptional?: boolean;
   /** An endpoint outside the catalog: its models are listed when it connects; `protocol` fixes its protocol. */
   discover?: { protocol?: ModelProtocol; placeholder: string };
+  /** What the form starts with, leaving the key to the reader. */
+  defaults?: { baseUrl: string; model: string; idempotencyKey: boolean };
 }
 
 /** `catalog`, `profiles` and `agents` are null until read; `error`: the last read failed (`models.refresh`). */
@@ -8507,6 +8525,8 @@ export interface Calls {
       use_credits?: boolean;
       name?: string;
       api_key?: string;
+      /** A Custom endpoint's profile. */
+      idempotency_key?: boolean;
     };
     result: null;
   };
@@ -8538,7 +8558,8 @@ export interface Calls {
   };
   /**
    * Adds an API-key profile. With `discover`, the endpoint's models are listed first and the profile serves them
-   * (`no_models` when it lists none). Named `name`, else for the endpoint's host.
+   * (`no_models` when it lists none); `models` names them instead. Named `name`, else for the endpoint's host.
+   * `headers` and `idempotency_key` are for a Custom endpoint.
    */
   "models.createProfile": {
     params: {
@@ -8549,8 +8570,24 @@ export interface Calls {
       base_url?: string;
       protocol?: ModelProtocol;
       discover?: boolean;
+      models?: string[];
+      headers?: Record<string, string>;
+      idempotency_key?: boolean;
     };
     result: ModelProfile;
+  };
+  /** Sends one small request to a Custom endpoint and answers what the provider said. Nothing is saved. */
+  "models.testProfile": {
+    params: {
+      workspace: string;
+      base_url: string;
+      api_key?: string;
+      protocol: ModelProtocol;
+      model: string;
+      headers?: Record<string, string>;
+      idempotency_key?: boolean;
+    };
+    result: ModelTestResult;
   };
   /** Sets an Agent's model: shown at once, saved in order per Agent; a failure reads the Agents again. */
   "models.setAgentModel": {
