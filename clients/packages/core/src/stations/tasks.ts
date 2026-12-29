@@ -312,6 +312,19 @@ export function stationTaskCalls(
         );
       },
     },
+    // The computer's own sign-in of a runtime, made one Tasks may run on there. The station lets only its owner.
+    "stations.useOwnLogin": {
+      doing: true,
+      run: (p) => {
+        const workspace = params.text(p, "workspace");
+        const station = params.text(p, "station");
+        const runtime = params.text(p, "runtime", 64);
+        return reached(
+          stations.ask(workspace, station, "POST", "/profiles/machine", { runtime }),
+          station
+        ).pipe(Effect.as(null));
+      },
+    },
     "stations.newTask": {
       doing: true,
       run: (p) => {

@@ -135,7 +135,7 @@ class ModelAccountsTest {
         val model = ModelsModel(h.scope).apply { follow() }
         val page = show(GooglePage(context, model).view)
         val shown = texts(page)
-        assertTrue(shown.toString(), shown.containsAll(listOf("Personal", "Work", "New tasks", "Studio", "Ready", "2 models", "Laptop", "Not signed in", "Old PC", "Offline")))
+        assertTrue(shown.toString(), shown.containsAll(listOf("Personal", "Work", "New tasks", "Studio", "Ready", "Antigravity · 2 models\na, b", "Laptop", "Not set up", "Old PC", "Offline")))
         assertEquals("only computers that answer are asked", setOf("st1", "st2"), h.core.called("stations.profiles").map { it.getString("station") }.toSet())
         // Presence that changes does not ask them all again.
         h.core.publish("stations", json("stations" to JSONArray().put(json("id" to "st1", "name" to "Studio", "link" to json("state" to "online")))))
@@ -154,6 +154,81 @@ class ModelAccountsTest {
         assertEquals("google", sent.getString("source"))
         assertEquals("Third", sent.getString("name"))
         assertEquals("the key leaves the form", "", key.text.toString())
+    }
+
+    @Test fun `with no computer and no key the page says how to add one and hands over the command`() {
+        h.core.publish("models", google())
+        h.core.publish("stations", json("stations" to JSONArray()))
+        val expires = Instant.now().plusSeconds(3_600)
+        h.core.on("devices.enroll") {
+            json("command" to "curl -fsSL https://comma.example/stations/install.sh | sh -s -- one-time", "expiresAt" to expires.epochSecond)
+        }
+        val opened = mutableListOf<surf.comma.android.settings.SettingsPage>()
+        val context = object : surf.comma.android.settings.SettingsContext by desktopContext(activity, h) {
+            override fun open(page: surf.comma.android.settings.SettingsPage) { opened += page }
+        }
+        val model = ModelsModel(h.scope).apply { follow() }
+        val page = show(GooglePage(context, model).view)
+        val shown = texts(page)
+        assertTrue(shown.toString(), shown.containsAll(listOf("No connected computers", "Get the command to add a computer", "Antigravity CLI help")))
+        assertTrue(shown.toString(), shown.any { it.contains("Linux computer") && it.contains("sign in with agy") })
+        assertFalse("nothing is asked for before the person asks", h.core.called("devices.enroll").isNotEmpty())
+
+        tap(page, "Get the command to add a computer")
+        assertEquals("wsp_test", h.core.called("devices.enroll").single().getString("workspace"))
+        val with = texts(page)
+        val command = "curl -fsSL https://comma.example/stations/install.sh | sh -s -- one-time"
+        assertTrue(with.toString(), command in with)
+        val until = android.text.format.DateFormat.getTimeFormat(activity).format(java.util.Date(expires.epochSecond * 1000))
+        assertTrue(with.toString(), "It works once, until $until." in with)
+        tap(page, "Copy command")
+        val clip = activity.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertEquals(command, clip.getItemAt(0).text.toString())
+        shot(page, "google-empty")
+
+        // With no key yet, a Gemini account can still be added from here.
+        tap(page, "Add Gemini account")
+        assertEquals(1, opened.size)
+    }
+
+    @Test fun `each computer shows its own account, and one without can be set up`() {
+        h.core.publish("models", google())
+        h.core.publish("stations", json("stations" to JSONArray()
+            .put(json("id" to "st1", "name" to "Studio", "link" to json("state" to "online")))
+            .put(json("id" to "st2", "name" to "Cloud box", "link" to json("state" to "online")))))
+        fun agy(account: String) = JSONArray().put(json("id" to "machine-agy", "name" to account,
+            "runtimes" to JSONArray(listOf("agy")), "models" to JSONArray(listOf("Gemini 3 Pro"))))
+        var signedIn = false
+        var chosen = false
+        h.core.on("stations.profiles") {
+            when {
+                it.getString("station") == "st1" -> agy("ada@example.com")
+                chosen -> agy("grace@example.com")
+                else -> JSONArray()
+            }
+        }
+        h.core.on("stations.useOwnLogin") {
+            if (!signedIn) throw CoreError("http_400", "Antigravity CLI is not signed in here.")
+            chosen = true
+            null
+        }
+        val model = ModelsModel(h.scope).apply { follow() }
+        val page = show(GooglePage(desktopContext(activity, h), model).view)
+        val shown = texts(page)
+        assertTrue(shown.toString(), "ada@example.com · 1 model\nGemini 3 Pro" in shown)
+        assertTrue(shown.toString(), shown.containsAll(listOf("Studio", "Cloud box", "Not set up", "Add another computer")))
+
+        tap(page, "Use this computer’s sign-in")
+        assertTrue(texts(page).toString(), "Antigravity CLI is not signed in here." in texts(page))
+
+        signedIn = true
+        tap(page, "Use this computer’s sign-in")
+        val after = texts(page)
+        assertTrue(after.toString(), "grace@example.com · 1 model\nGemini 3 Pro" in after)
+        assertTrue(after.toString(), "ada@example.com · 1 model\nGemini 3 Pro" in after)
+        assertFalse(after.toString(), "Use this computer’s sign-in" in after)
+        assertEquals(listOf("st2" to "agy", "st2" to "agy"),
+            h.core.called("stations.useOwnLogin").map { it.getString("station") to it.getString("runtime") })
     }
 
     @Test fun `an account is put to use from its own page`() {

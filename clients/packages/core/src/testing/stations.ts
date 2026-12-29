@@ -57,7 +57,7 @@ type Handler = (
 /** The most of a file one part takes, as the station's `/parts` gives it. */
 const PART = 8 * 1024 * 1024;
 
-const reply = (status: number, value: unknown): MeshReply => ({
+export const reply = (status: number, value: unknown): MeshReply => ({
   status,
   headers: [["content-type", "application/json"]],
   body: new TextEncoder().encode(JSON.stringify(value)),

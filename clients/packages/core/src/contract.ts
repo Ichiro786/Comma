@@ -7521,6 +7521,14 @@ export interface Calls {
     result: StationProfile[];
   };
   /**
+   * Lets Tasks on `station` run on the computer's own sign-in of `runtime`; `stations.profiles` then lists it. Only the
+   * computer's owner may. Fails with the station's words, such as that the runtime is not signed in there.
+   */
+  "stations.useOwnLogin": {
+    params: { workspace: string; station: string; runtime: string };
+    result: null;
+  };
+  /**
    * Makes a Task on `station` (its own chat) and sends its first message: its session and chat, and the Task as any
    * Task is named (its Group and its conversation), which opens it. Made again with the same `key` (a call that failed),
    * it is the same Task. Fails `machine_offline` when the station is not reached. The first message carries

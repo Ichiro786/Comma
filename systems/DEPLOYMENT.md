@@ -160,7 +160,7 @@ The install command supports macOS on Apple silicon and Linux on x86-64 or ARM64
 `COMMA_API_URL` and `COMMA_SALIX_URL` must be HTTPS origins that the computer can reach, and the proxy must pass WebSocket connections.
 The computer also needs outbound HTTPS to the release host and to the relays.
 
-1. In the Android app, open Settings > Models > Google, then copy the command under Antigravity.
+1. In the Android app, open Settings > Models > Google. Tap "Get the command to add a computer", then "Copy command".
    On Web, add a computer in the device settings. The command works one time, for one hour.
 2. Run the command on the computer.
 3. Install [Antigravity CLI](https://antigravity.google/docs) on that computer. Run `agy` there and sign in.

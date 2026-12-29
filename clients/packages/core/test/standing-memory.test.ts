@@ -37,7 +37,7 @@ describe("standing memory", () => {
     host.api.on("POST", `${BASE}/operations`, json(200, {}));
 
     const read = client.call("standingMemory.read", { group: "g1" });
-    await host.time.pass(100);
+    await host.time!.pass(100);
     await expect(read).resolves.toMatchObject({
       enabled: true,
       statements: [{ id: "s1", origin: "auto", pinned: false }],
@@ -47,7 +47,7 @@ describe("standing memory", () => {
       group: "g1",
       operation: { op: "remove", id: "s1" },
     });
-    await host.time.pass(100);
+    await host.time!.pass(100);
     await expect(removed).resolves.toBeNull();
   });
 });
