@@ -14,6 +14,13 @@ x-comma: &comma
     SALIX_CONFIG_PATH: /config/config.json
     SALIX_SNOWFLAKE_WORKER_ID: "0"
     COMMA_PROFILE_AVATAR_BUCKET: comma-avatars
+    # The origin enrolled computers reach, which their install command names.
+    COMMA_STATION_ORIGIN: ${COMMA_STATION_ORIGIN:-${COMMA_API_URL:-http://localhost:8081}}
+    # Empty keeps the public upstream computer release and relays (systems/DEPLOYMENT.md).
+    COMMA_STATION_RELEASE_MANIFEST_URL: ${COMMA_STATION_RELEASE_MANIFEST_URL:-}
+    COMMA_STATION_RELEASE_MANIFEST: ${COMMA_STATION_RELEASE_MANIFEST:-}
+    COMMA_STATION_RELEASE_BASE_URL: ${COMMA_STATION_RELEASE_BASE_URL:-}
+    COMMA_STATION_RELAY_URLS: ${COMMA_STATION_RELAY_URLS:-}
   entrypoint: ["/bin/sh", "/selfhost/entrypoint.sh"]
   volumes:
     - config:/config:ro

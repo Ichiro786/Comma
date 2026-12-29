@@ -152,11 +152,41 @@ The connection itself does not need the preview.
 
 Without these values, Plugins shows that Google Workspace is not set up on the server.
 
+### Enrolled computers
+
+An enrolled computer runs coding agents on its own sign-ins, such as Antigravity CLI (`agy`).
+The install command supports macOS on Apple silicon and Linux on x86-64 or ARM64. It does not support Windows.
+
+`COMMA_API_URL` and `COMMA_SALIX_URL` must be HTTPS origins that the computer can reach, and the proxy must pass WebSocket connections.
+The computer also needs outbound HTTPS to the release host and to the relays.
+
+1. In the Android app, open Settings > Models > Google, then copy the command under Antigravity.
+   On Web, add a computer in the device settings. The command works one time, for one hour.
+2. Run the command on the computer.
+3. Install [Antigravity CLI](https://antigravity.google/docs) on that computer. Run `agy` there and sign in.
+4. Let your workspace use that sign-in. In the Android app, tap "Use this computer's sign-in" on the computer's row.
+   Or ask Comma to run a Task on that computer with Antigravity CLI, then approve the question card.
+
+One computer gives one Antigravity account. For a second account, enroll a second computer.
+
+| Variable                                                                    | Default                                                        |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `COMMA_STATION_ORIGIN`                                                      | `COMMA_API_URL`. The install command downloads from it.        |
+| `COMMA_STATION_RELEASE_MANIFEST_URL`, or `COMMA_STATION_RELEASE_MANIFEST`   | The public upstream release at `cue-release.afk.surf`.         |
+| `COMMA_STATION_RELEASE_BASE_URL`                                            | The same release host, for the bundles and Node.               |
+| `COMMA_STATION_RELAY_URLS`                                                  | The public iroh relays of n0.                                  |
+
+The default release follows the upstream main branch, so it can be newer than this server.
+To use your own release, build the bundles with `systems/station/scripts/bundle.sh`, serve them over HTTPS, and set the release variables.
+
+The Linux compute host command in the device settings is a different path. It needs the Agent VMM host runtime,
+which this stack does not build, so it does not work on a self-hosted server.
+
 ### Features and external accounts
 
 Internal agents, tasks, object storage, search, and subscription-account storage run in this stack.
 Supply provider credentials for real model calls and any enabled external integrations.
-To run commands on your own machine, enroll its Connector through the device setup.
+To run commands on your own machine, [enroll it](#enrolled-computers).
 Cloud VMs are off by default for new self-hosted Workspaces. New Group cloud compute needs Cloudflare configuration.
 Meetings and Agent VMM host provisioning need their separately distributed runtimes.
 The default stack does not build the private `meetnative` source or bundle an ARM-only VMM image.

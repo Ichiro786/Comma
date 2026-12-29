@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Server tests for the self-hosted paths: no instance model, custom model profiles, and plugin OAuth.
+# Server tests for the self-hosted paths: no instance model, custom model profiles, plugin OAuth, and
+# computer enrollment.
 # Needs Postgres on 127.0.0.1:5432 (postgres/postgres) and Redis on 127.0.0.1:6379.
 set -euo pipefail
 cd "$(dirname "$0")/../../systems"
@@ -20,4 +21,5 @@ MIX_ENV=test mix test \
   apps/salix_web/test/plugin_system_e2e_test.exs \
   apps/comma_web/test/comma_web_router_test.exs \
   apps/comma_web/test/proactive_direct_home_test.exs \
-  apps/comma_web/test/plugin_connections_test.exs
+  apps/comma_web/test/plugin_connections_test.exs \
+  apps/comma_web/test/station_endpoints_test.exs
