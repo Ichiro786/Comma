@@ -169,12 +169,12 @@ The computer also needs outbound HTTPS to the release host and to the relays.
 
 One computer gives one Antigravity account. For a second account, enroll a second computer.
 
-| Variable                                                                    | Default                                                        |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `COMMA_STATION_ORIGIN`                                                      | `COMMA_API_URL`. The install command downloads from it.        |
-| `COMMA_STATION_RELEASE_MANIFEST_URL`, or `COMMA_STATION_RELEASE_MANIFEST`   | The public upstream release at `cue-release.afk.surf`.         |
-| `COMMA_STATION_RELEASE_BASE_URL`                                            | The same release host, for the bundles and Node.               |
-| `COMMA_STATION_RELAY_URLS`                                                  | The public iroh relays of n0.                                  |
+| Variable                                                                  | Default                                                 |
+| ------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `COMMA_STATION_ORIGIN`                                                    | `COMMA_API_URL`. The install command downloads from it. |
+| `COMMA_STATION_RELEASE_MANIFEST_URL`, or `COMMA_STATION_RELEASE_MANIFEST` | The public upstream release at `cue-release.afk.surf`.  |
+| `COMMA_STATION_RELEASE_BASE_URL`                                          | The same release host, for the bundles and Node.        |
+| `COMMA_STATION_RELAY_URLS`                                                | The public iroh relays of n0.                           |
 
 The default release follows the upstream main branch, so it can be newer than this server.
 To use your own release, build the bundles with `systems/station/scripts/bundle.sh`, serve them over HTTPS, and set the release variables.
