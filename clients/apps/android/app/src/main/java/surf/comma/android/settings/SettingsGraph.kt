@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import surf.comma.android.auth.AuthGraph
 import surf.comma.android.auth.AuthState
 import surf.comma.android.conversation.AuthConversationSessions
+import surf.comma.android.server.Servers
 import surf.comma.android.settings.devices.AddDeviceSession
 import surf.comma.android.settings.devices.AndroidDeviceLink
 import surf.comma.android.settings.devices.AndroidDeviceScanner
@@ -59,7 +60,7 @@ object SettingsGraph {
 
     private fun createDevices(context: Context): HomeDevices {
         val auth = AuthGraph.get(context)
-        val store = EncryptedPairedDeviceStore(File(context.noBackupFilesDir, "comma-devices.bin"), AuthGraph.cipher("comma.devices.v1"))
+        val store = EncryptedPairedDeviceStore(File(Servers.noBackupFiles(context), "comma-devices.bin"), AuthGraph.cipher("comma.devices.v1"))
         return HomeDevices(AuthConversationSessions(auth), AuthGraph.core(context), auth::productLease,
             { (auth.state.value as? AuthState.Connected)?.selection?.workspace?.id }, store, scope)
     }

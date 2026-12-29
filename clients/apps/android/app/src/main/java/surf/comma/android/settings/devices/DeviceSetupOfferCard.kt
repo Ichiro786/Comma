@@ -5,7 +5,6 @@ import android.content.ContextWrapper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -19,10 +18,10 @@ import surf.comma.android.chat.render.PreparedChatMessage
 import surf.comma.android.settings.SettingsActivity
 import surf.comma.android.settings.dp
 import surf.comma.android.settings.filledButton
-import surf.comma.android.settings.roundRect
 import surf.comma.android.settings.text
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignTypography
+import surf.comma.android.ui.widget.Notice
 
 internal class DeviceSetupOfferCardRenderer(override val viewType: Int) : ChatCardRenderer {
     override val kind = DeviceSetupOffer.TYPE
@@ -36,8 +35,8 @@ internal class DeviceSetupOfferCardRenderer(override val viewType: Int) : ChatCa
 internal class DeviceSetupOfferCard(context: Context) : FrameLayout(context) {
     private val title = context.text(DesignTypography.Level.REGULAR, R.color.token_text_primary, DesignFonts.semibold)
     private val status = context.text(DesignTypography.Level.SMALL, R.color.token_text_tertiary)
-    val connect = context.filledButton(context.getString(R.string.devices_offer_connect), R.color.token_bg_brand_solid, null)
-    val dismiss = context.filledButton(context.getString(R.string.devices_nearby_permission_not_now), R.color.token_bg_quaternary, R.color.token_text_primary)
+    val connect = context.filledButton(context.getString(R.string.devices_offer_connect), R.color.token_bg_brand_solid, null, pill = true)
+    val dismiss = context.filledButton(context.getString(R.string.devices_nearby_permission_not_now), R.color.token_bg_quaternary, R.color.token_text_primary, pill = true)
     private val buttons = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         addView(connect, LinearLayout.LayoutParams(0, context.dp(48), 1f))
@@ -46,7 +45,7 @@ internal class DeviceSetupOfferCard(context: Context) : FrameLayout(context) {
     private val card = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
-        background = roundRect(context.getColor(R.color.token_bg_secondary), context.dp(12).toFloat())
+        surf.comma.android.ui.widget.AgentCardSurface.on(this)
         addView(title, LinearLayout.LayoutParams(-1, -2))
         addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(6) })
         addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(12) })
@@ -126,7 +125,7 @@ internal class DeviceSetupOfferCard(context: Context) : FrameLayout(context) {
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Toast.makeText(context, R.string.devices_offer_update_failed, Toast.LENGTH_LONG).show()
+                Notice.show(context, R.string.devices_offer_update_failed)
             } finally {
                 if (offer?.offerId == selected.offerId) { busy = false; render() }
             }

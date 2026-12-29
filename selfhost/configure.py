@@ -45,6 +45,64 @@ local = urlsplit(public).hostname in ("localhost", "127.0.0.1", "::1")
 if not local and not owner_email and not allow_signup:
     raise SystemExit("Set COMMA_OWNER_EMAIL, or explicitly enable COMMA_ALLOW_SIGNUP for public registration.")
 
+def env(name):
+    return os.environ.get(name, "").strip()
+
+
+def values(name):
+    return [item for item in env(name).replace(",", " ").split() if item]
+
+
+# Sign-in with Google. The Android app asks for an ID token for the web client, so Android needs both.
+google_web_client_id = env("COMMA_GOOGLE_WEB_CLIENT_ID")
+google_android_client_ids = values("COMMA_GOOGLE_ANDROID_CLIENT_IDS")
+if google_android_client_ids and not google_web_client_id:
+    raise SystemExit("Set COMMA_GOOGLE_WEB_CLIENT_ID with COMMA_GOOGLE_ANDROID_CLIENT_IDS.")
+google_auth = {}
+if google_web_client_id:
+    google_auth["web_client_id"] = google_web_client_id
+if google_android_client_ids:
+    google_auth["android_client_ids"] = google_android_client_ids
+
+# The GitHub and Google Workspace plugins sign a member in with the instance's own OAuth clients.
+def plugin_client(provider):
+    prefix = f"COMMA_{provider.upper()}_PLUGIN_"
+    client_id = env(prefix + "CLIENT_ID")
+    client_secret = env(prefix + "CLIENT_SECRET")
+    if bool(client_id) != bool(client_secret):
+        raise SystemExit(f"Set {prefix}CLIENT_ID and {prefix}CLIENT_SECRET together.")
+    if not client_id:
+        return {}
+    redirect_uri = env(prefix + "REDIRECT_URI") or f"{salix}/v1/oauth/{provider}/callback"
+    path = f"/v1/oauth/{provider}/callback"
+    parsed = urlsplit(redirect_uri)
+    loopback = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+    if (not (parsed.scheme == "https" or parsed.scheme == "http" and loopback) or parsed.username or
+            parsed.password or parsed.path != path or parsed.query or parsed.fragment):
+        raise SystemExit(f"{prefix}REDIRECT_URI must be an HTTPS URL with path {path}.")
+    return {"client_id": client_id, "client_secret": client_secret, "redirect_uri": redirect_uri}
+
+
+plugin_apps = {provider: app for provider in ("github", "google") if (app := plugin_client(provider))}
+plugin_scopes = values("COMMA_GOOGLE_PLUGIN_SCOPES")
+if "google" in plugin_apps and plugin_scopes:
+    if any(not scope.startswith("https://www.googleapis.com/auth/") for scope in plugin_scopes):
+        raise SystemExit("COMMA_GOOGLE_PLUGIN_SCOPES takes https://www.googleapis.com/auth/ scopes.")
+    plugin_apps["google"]["scopes"] = plugin_scopes
+
+# An instance model is optional. Without a key there is none, and each person adds their own model
+# profile after sign-in. A template without a key would stop workspace provisioning.
+llm = {}
+if env("COMMA_LLM_API_KEY"):
+    llm = {"default_template": {
+        "template_id": "selfhost-default", "name": "Instance default",
+        "model": os.environ.get("COMMA_LLM_MODEL", "gpt-4.1"),
+        "max_tokens": int(os.environ.get("COMMA_LLM_MAX_TOKENS", "8192")),
+        "context_tokens": int(os.environ.get("COMMA_LLM_CONTEXT_TOKENS", "128000")),
+        "provider_config": {"protocol": os.environ.get("COMMA_LLM_PROTOCOL", "chat_completions"),
+                            "base_url": os.environ.get("COMMA_LLM_BASE_URL", "https://api.openai.com/v1"),
+                            "api_key": env("COMMA_LLM_API_KEY")}}}
+
 dsn = f"ecto://comma:{keys['postgres']}@postgres:5432/comma"
 config = {
     "storage": {"endpoint": "http://minio:9000", "region": "us-east-1", "bucket": "comma",
@@ -70,15 +128,12 @@ config = {
     "clickhouse": {"url": "http://clickhouse:8123", "table": "salix_analytics.events"},
     "subscription_proxy": {"storage_key": keys["subscription"]},
     "search": {"exa_api_key": os.environ.get("COMMA_EXA_API_KEY", "")},
-    "llm": {"default_template": {
-        "template_id": "selfhost-default", "name": "Instance default",
-        "model": os.environ.get("COMMA_LLM_MODEL", "gpt-4.1"),
-        "max_tokens": int(os.environ.get("COMMA_LLM_MAX_TOKENS", "8192")),
-        "context_tokens": int(os.environ.get("COMMA_LLM_CONTEXT_TOKENS", "128000")),
-        "provider_config": {"protocol": os.environ.get("COMMA_LLM_PROTOCOL", "chat_completions"),
-                            "base_url": os.environ.get("COMMA_LLM_BASE_URL", "https://api.openai.com/v1"),
-                            "api_key": os.environ.get("COMMA_LLM_API_KEY", "")}}}
+    "llm": llm
 }
+if google_auth:
+    config["comma"]["google_auth"] = google_auth
+if plugin_apps:
+    config["oauth"] = plugin_apps
 for name, value in {"config.json": json.dumps(config), "postgres-password": keys["postgres"],
                     "storage-password": keys["storage"], "release-cookie": keys["cookie"]}.items():
     temporary = root / (name + ".tmp")

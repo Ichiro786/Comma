@@ -1,5 +1,6 @@
 package surf.comma.android.settings.desktop
 
+import surf.comma.android.BuildConfig
 import org.json.JSONObject
 import surf.comma.android.R
 
@@ -17,7 +18,7 @@ internal enum class Channel(val wire: String) {
 }
 
 /** One channel's core topic and connection calls; the core tracks the connection. */
-internal class ChannelModel(scope: WorkspaceScope, val channel: Channel, private val apiHost: String) {
+internal class ChannelModel(scope: WorkspaceScope, val channel: Channel, /** Which app a browser sign-in returns to: `dev`, `staging` or `prod`. */ private val callback: String = BuildConfig.FLAVOR) {
     val feed = WorkspaceTopic(scope, channel.wire,
         if (channel == Channel.TELEGRAM) json() else json("workspace" to scope.workspaceId), workspaceField = channel == Channel.TELEGRAM)
     val scope get() = feed.scope
@@ -41,15 +42,9 @@ internal class ChannelModel(scope: WorkspaceScope, val channel: Channel, private
 
     /** Starts connecting; Telegram and Linear answer with a browser link. [handle] is iMessage's account. */
     suspend fun connect(handle: String = ""): String? {
-        // The deployed callback channels the service accepts; other hosts use its production default.
-        val environment = when (apiHost) {
-            "salix-staging.cue.surf", "salix-staging.comma.surf" -> "staging"
-            "localhost", "127.0.0.1", "10.0.2.2" -> "dev"
-            else -> "prod"
-        }
         when (channel) {
             Channel.TELEGRAM, Channel.LINEAR ->
-                return action("connect", json("environment" to environment))?.json?.string("authorizationUrl")?.takeIf { it.startsWith("https://") }
+                return action("connect", json("environment" to callback))?.json?.string("authorizationUrl")?.takeIf { it.startsWith("https://") }
             Channel.WECHAT -> action("start")
             Channel.IMESSAGE -> action("start", json("handle" to handle))
             Channel.SIGNAL -> { signalCode = action("newCode")?.json; scope.changed() }

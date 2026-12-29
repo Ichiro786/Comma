@@ -43,6 +43,8 @@ export interface PluginDefinition {
   icon?: ReactNode;
   mcps?: readonly PluginResource[];
   skills?: readonly PluginResource[];
+  /** Why it cannot be added here. It is said in place of the button to add it. */
+  unavailable?: string;
 }
 
 export interface PluginSkillDefinition {
@@ -839,6 +841,9 @@ const PluginCategorySection = ({
         actionLabel: onPluginInstall ? copy.addLabel : undefined,
         actionPending: pendingPluginIds.has(plugin.id),
         onAction: onPluginInstall,
+        trailingContent: plugin.unavailable ? (
+          <span className="shrink-0 text-xs text-tertiary">{plugin.unavailable}</span>
+        ) : undefined,
         openAriaLabel: onPluginOpen ? copy.openPluginAriaLabel(plugin.name) : undefined,
         onOpen: onPluginOpen,
       })}
@@ -1530,6 +1535,10 @@ export const PluginDetail = ({
         ) : null}
       </div>
     ) : null
+  ) : plugin.unavailable ? (
+    <div className="flex min-w-0 flex-1 items-center justify-end">
+      <span className="text-sm text-tertiary">{plugin.unavailable}</span>
+    </div>
   ) : onInstall ? (
     <div className="flex min-w-0 flex-1 items-center justify-end">
       <Button

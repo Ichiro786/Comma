@@ -79,8 +79,14 @@ class DynamicUiModel(
     }
 
     fun stop() {
-        jobs.forEach(Job::cancel)
+        pause()
         saving?.cancel()
+    }
+
+    /** Stops reading; [start] goes on. A save under way still ends. */
+    fun pause() {
+        jobs.forEach(Job::cancel)
+        jobs = emptyList()
     }
 
     private fun feed(value: JSONObject) {

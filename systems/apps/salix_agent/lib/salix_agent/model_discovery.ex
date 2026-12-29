@@ -3,6 +3,29 @@ defmodule SalixAgent.ModelDiscovery do
 
   @protocols ~w(responses chat_completions anthropic)
   @body_limit 2_000_000
+  # Extra headers never replace what the request itself sets.
+  @reserved_headers ~w(authorization proxy-authorization x-api-key api-key cookie host
+    content-type content-length connection transfer-encoding accept-encoding
+    anthropic-version idempotency-key)
+
+  @doc """
+  The extra request headers of a member's own endpoint: at most ten, with
+  plain ASCII values, none of those the request itself sets.
+  """
+  def extra_headers(headers) when headers in [nil, %{}], do: {:ok, %{}}
+
+  def extra_headers(%{} = headers) when map_size(headers) <= 10 do
+    valid? =
+      Enum.all?(headers, fn {name, value} ->
+        is_binary(name) and Regex.match?(~r/\A[A-Za-z0-9-]{1,64}\z/, name) and
+          String.downcase(name) not in @reserved_headers and
+          is_binary(value) and Regex.match?(~r/\A[\x20-\x7e]{1,1024}\z/, value)
+      end)
+
+    if valid?, do: {:ok, headers}, else: {:error, :invalid_model_configuration}
+  end
+
+  def extra_headers(_), do: {:error, :invalid_model_configuration}
 
   def discover(%{"account_pool" => pool} = attrs, tenant)
       when pool in ["codex", "claude"] and map_size(attrs) == 1 do
@@ -30,9 +53,15 @@ defmodule SalixAgent.ModelDiscovery do
       task = SystemsRuntime.Task.async(fn -> pages(connection, nil, [], 5) end)
 
       case SystemsClock.yield(task, 15_000) || SystemsRuntime.Task.shutdown(task, :brutal_kill) do
-        {:ok, {:ok, result}} -> {:ok, Map.merge(connection |> Map.drop(["api_key"]), result)}
-        {:ok, error} -> error
-        _ -> {:error, :model_discovery_timeout}
+        {:ok, {:ok, result}} ->
+          {:ok,
+           connection |> Map.drop(["api_key", "headers", "idempotency_key"]) |> Map.merge(result)}
+
+        {:ok, error} ->
+          error
+
+        _ ->
+          {:error, :model_discovery_timeout}
       end
     end
   end
@@ -43,7 +72,13 @@ defmodule SalixAgent.ModelDiscovery do
     # no key; a key that is given must be usable.
     key = if attrs["api_key"] in [nil, ""], do: nil, else: attrs["api_key"]
 
-    with true <- Enum.all?(Map.keys(attrs), &(&1 in ~w(base_url api_key protocol))),
+    with true <-
+           Enum.all?(
+             Map.keys(attrs),
+             &(&1 in ~w(base_url api_key protocol headers idempotency_key))
+           ),
+         {:ok, headers} <- extra_headers(attrs["headers"]),
+         true <- attrs["idempotency_key"] in [nil, true, false],
          true <- endpoint?(base),
          :ok <- public_destination(base),
          true <-
@@ -66,7 +101,9 @@ defmodule SalixAgent.ModelDiscovery do
            "base_url" => normalize_url(base, protocol),
            "api_key" => key,
            "protocol" => protocol,
-           "provider" => if(protocol == "anthropic", do: "anthropic", else: "openai")
+           "provider" => if(protocol == "anthropic", do: "anthropic", else: "openai"),
+           "headers" => headers,
+           "idempotency_key" => attrs["idempotency_key"] == true
          }}
       else
         {:error, :invalid_model_configuration}
@@ -166,6 +203,14 @@ defmodule SalixAgent.ModelDiscovery do
         is_binary(key) -> [{"authorization", "Bearer " <> key}]
         true -> []
       end
+
+    headers =
+      headers ++
+        Map.to_list(connection["headers"]) ++
+        if(connection["idempotency_key"],
+          do: [{"idempotency-key", SystemsRuntime.Proc.uuid()}],
+          else: []
+        )
 
     params =
       if anthropic,

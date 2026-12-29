@@ -1,15 +1,6 @@
 package surf.comma.android.settings.desktop
 
 import android.icu.text.BreakIterator
-import android.net.Uri
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PixelFormat
-import android.graphics.RectF
-import android.graphics.drawable.Drawable
 import android.text.InputType
 import android.text.TextUtils
 import android.text.format.DateUtils
@@ -20,12 +11,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.view.isVisible
 import org.json.JSONObject
-import surf.comma.android.BuildConfig
 import surf.comma.android.R
 import surf.comma.android.core.CoreError
-import surf.comma.android.miniapps.MiniAppLinks
+import surf.comma.android.chat.render.BubbleDrawable
 import surf.comma.android.chat.render.BubbleTail
 import surf.comma.android.people.PersonAvatarView
+import surf.comma.android.server.Servers
 import surf.comma.android.settings.ConfirmDialog
 import surf.comma.android.settings.FieldDialog
 import surf.comma.android.settings.PressFeedback
@@ -285,10 +276,10 @@ internal class TaskRequestsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.str
                         destructive = true) { model.scope.launch("taskRequests.unlinkCft", json("org" to org), workspaceParameter = false) }.show()
                 })
         }.ifEmpty { listOf(activity.infoRow(activity.getString(R.string.cft_link_empty))) }
-        val webHost = MiniAppLinks.webHost(Uri.parse(BuildConfig.BACKEND_BASE_URL))
-        cftLinks.fill(organizationRows + listOfNotNull(webHost?.let { host ->
+        val web = Servers.current(activity).web
+        cftLinks.fill(organizationRows + listOfNotNull(web?.let {
             activity.linkRow(activity.getString(R.string.cft_link_start)) {
-                activity.openLink("https://$host/#/settings?category=task-requests")
+                activity.openLink("$web/#/settings?category=task-requests")
             }
         }))
         val linkRows = model.rows("links").map { account ->
@@ -947,41 +938,19 @@ internal class RequestDetailPage(ctx: SettingsContext, private val model: TaskRe
         },
     ).apply {
         this.text = text
-        if (outgoing && !muted) setTextColor(Color.WHITE)
+        if (outgoing && !muted) setTextColor(activity.color(R.color.token_bubble_user_text))
         setTextIsSelectable(true)
         val tailDepthPx = activity.dp(BubbleTail.DEPTH_DP.toInt())
         setPadding(activity.dp(14), activity.dp(9), activity.dp(14), activity.dp(9) + tailDepthPx)
         background = BubbleDrawable(
             fill = activity.color(when {
                 muted -> R.color.token_bg_tertiary
-                outgoing -> R.color.token_bg_brand_solid
+                outgoing -> R.color.token_bubble_user
                 else -> R.color.token_markdown_bg_message
             }),
             right = outgoing,
             density = resources.displayMetrics.density,
         )
-    }
-
-    private class BubbleDrawable(private val fill: Int, private val right: Boolean, private val density: Float) : Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill }
-        private val path = Path()
-        private val scratch = Path()
-        private val body = RectF()
-        private val radiusPx = BubbleTail.RADIUS_DP * density
-        private val tailDepthPx = BubbleTail.DEPTH_DP * density
-
-        override fun draw(canvas: Canvas) {
-            val w = bounds.width().toFloat()
-            val h = (bounds.height().toFloat() - tailDepthPx).coerceAtLeast(radiusPx)
-            if (w <= 0f || h <= 0f) return
-            body.set(0f, 0f, w, h)
-            BubbleTail.outline(path, scratch, body, radiusPx, right, density)
-            canvas.drawPath(path, paint)
-        }
-
-        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-        override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
-        @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 }
 

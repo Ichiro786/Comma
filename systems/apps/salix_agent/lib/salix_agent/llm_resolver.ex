@@ -35,6 +35,15 @@ defmodule SalixAgent.LlmResolver do
     "ultra" => 7
   }
 
+  # An Agent that follows its role while no model is set for it: a self-hosted
+  # installation without an instance model, before anyone added their own.
+  # The options name no model; a request on them stops as `model_unavailable`
+  # (`SalixAgent.AccountPool.dispatch/4`) instead of failing before the round.
+  @unconfigured %{"model_unconfigured" => true}
+
+  @doc "The LLM options of an Agent that has no model."
+  def unconfigured, do: @unconfigured
+
   @spec resolve(String.t()) :: {:ok, map() | nil} | {:error, term()}
   def resolve(agent_id) do
     case SystemsRuntime.get_env(:salix_agent, :llm_resolver) do
@@ -234,6 +243,7 @@ defmodule SalixAgent.LlmResolver do
          {:ok, llm} <- SalixAgent.ModelChoice.resolve_llm(model, record["tenant_id"]) do
       {:ok, llm}
     else
+      {:error, :platform_model_unconfigured} -> {:ok, @unconfigured}
       {:error, reason} -> {:error, {:llm_resolver, reason}}
     end
   end
@@ -254,6 +264,7 @@ defmodule SalixAgent.LlmResolver do
     case resolve(agent_id) do
       {:ok, nil} -> {:ok, []}
       {:ok, llm} -> {:ok, llm}
+      {:error, :platform_model_unconfigured} -> {:ok, @unconfigured}
       {:error, reason} -> {:error, {:llm_resolver, reason}}
     end
   end
@@ -284,6 +295,7 @@ defmodule SalixAgent.LlmResolver do
     case result do
       {:ok, nil} -> {:ok, []}
       {:ok, llm} -> {:ok, llm}
+      {:error, :platform_model_unconfigured} -> {:ok, @unconfigured}
       {:error, reason} -> {:error, {:llm_resolver, reason}}
     end
   end

@@ -230,11 +230,16 @@ data class PreparedChatMessage(
      * the row this far in ([SpeakerAvatars]), and the row is laid out in what is left, so every left edge lines up.
      */
     val speakerGutterPx: Int = 0,
+    /** The person's reaction over the bubble's foot, in the cell's coordinates from the column's left; null without one. */
+    val reaction: PreparedReaction? = null,
 ) {
     /** A speaker's message bubble, which takes a tail when it ends a run of that speaker's bubbles. */
     val tailable: Boolean get() = drawBubble && brief == null && message.cardKind == null &&
         (message.role == ChatRole.USER || message.role == ChatRole.AGENT)
 }
+
+/** The chip of a reaction: it overlaps the bubble's lower edge, and the row is taller by what hangs under it. */
+data class PreparedReaction(val emoji: String, val insetPx: Int, val topPx: Int, val widthPx: Int, val heightPx: Int)
 
 /** Measured quoted reply preview pill drawn above an assistant reply bubble. */
 data class PreparedReplyPreview(
@@ -247,6 +252,8 @@ data class PreparedReplyPreview(
     val cornerRadiusPx: Float,
     val targetKey: String?,
     val targetMessageId: String,
+    /** A person's quote, which goes to the message; a thread's goes to the thread. */
+    val quotes: Boolean = false,
 )
 
 /** Copy for the task brief card; the defaults are only for tests. */
@@ -447,8 +454,8 @@ class MessageLayoutPrecomputer(
         fun dp(value: Float) = (value * density).toInt()
         fun sp(value: Float) = value * density * fontScale
         // A light platform bubble (WeChat, Telegram) takes that platform's dark text.
-        val palette = PlatformBubble.colors(message.platformSource, darkTheme)?.text
-            ?.takeIf { message.role == ChatRole.USER }?.let { palette.copy(userText = it) } ?: palette
+        val palette = PlatformBubble.colors(message.platformSource, darkTheme)
+            ?.takeIf { message.role == ChatRole.USER }?.let { palette.copy(userText = it.text ?: WHITE) } ?: palette
 
         val role = message.role
         val topMargin = (when {
@@ -668,6 +675,7 @@ class MessageLayoutPrecomputer(
                 cornerRadiusPx = REPLY_PREVIEW_RADIUS_DP * density,
                 targetKey = message.replyPreviewTargetKey,
                 targetMessageId = targetMessageId,
+                quotes = message.replyPreviewQuotes,
             )
         }
         // Another person's name over the first bubble of their run, as an Agent's name sits over its own.
@@ -1071,6 +1079,13 @@ class MessageLayoutPrecomputer(
         val bubbleTop = contentTop
         var cellHeight = y + bubblePad
         val bubbleHeight = if (drawBubble) cellHeight - bubbleTop else 0
+        val reaction = message.reaction?.let { emoji ->
+            val height = dp(REACTION_HEIGHT_DP)
+            // Over a bubble it overlaps the lower edge; under bare text it stands clear of the last line.
+            val top = cellHeight - if (drawBubble) dp(REACTION_OVERLAP_DP) else -dp(REACTION_GAP_DP)
+            cellHeight = top + height
+            PreparedReaction(emoji, if (drawBubble) dp(REACTION_INSET_DP) else 0, top, dp(REACTION_WIDTH_DP), height)
+        }
 
         // 失败行尾的显式按钮。它们排在气泡外面，所以先把气泡高度定下来再加。
         val actionPaint = textPaint(
@@ -1138,6 +1153,7 @@ class MessageLayoutPrecomputer(
             sendFailedNoteTopPx = failedNoteTop,
             brief = brief,
             replyPreview = replyPreview,
+            reaction = reaction,
             writerLabel = writerLabel,
             writerLabelTopPx = writerLabelTop,
         )
@@ -1632,6 +1648,9 @@ class MessageLayoutPrecomputer(
         append(message.replyPreviewTargetKey)
         append(':')
         append(message.replyPreviewTargetMessageId)
+        append(message.replyPreviewQuotes)
+        append(':')
+        append(message.reaction)
         append(':')
         append(previousRole)
         append(':')
@@ -1655,6 +1674,7 @@ class MessageLayoutPrecomputer(
         /** Message lines: looser for the assistant than inside the user bubble. */
         private const val AGENT_LINE_SP = 27f
         private const val USER_LINE_SP = 22f
+        private const val WHITE = 0xFFFFFFFF.toInt()
         private const val USER_BUBBLE_PAD_H_DP = 13f
         private const val USER_BUBBLE_PAD_V_DP = 12f
         /** The widest a bubble of text gets, as on iOS and the desktop. */
@@ -1672,6 +1692,12 @@ class MessageLayoutPrecomputer(
         private const val WRITER_LABEL_GAP_DP = 4f
         /** Quoted reply preview pill over an interrupted reply, matching iOS `ReplyPreview` and desktop CSS. */
         private const val REPLY_PREVIEW_SP = 12f
+        private const val REACTION_HEIGHT_DP = 26f
+        private const val REACTION_WIDTH_DP = 34f
+        private const val REACTION_OVERLAP_DP = 9f
+        /** Clear of an agent bubble's tail. */
+        private const val REACTION_INSET_DP = 26f
+        private const val REACTION_GAP_DP = 4f
         private const val REPLY_PREVIEW_LINE_SP = 16f
         private const val REPLY_PREVIEW_MAX_LINES = 2
         private const val REPLY_PREVIEW_PAD_H_DP = 10f

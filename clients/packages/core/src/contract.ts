@@ -571,6 +571,10 @@ export interface Plugin {
   toolGroups?: boolean | undefined;
   /** It connects still.fail stations, listed and disconnected one by one (`pluginStations`). */
   stations?: boolean | undefined;
+  /** "missing": the server has no app or service this plugin connects through, so it cannot be installed. */
+  serverSetup?: string | undefined;
+  /** What the server lacks for a "missing" one: "oauth_app" or "composio". */
+  serverSetupNeeds?: string | undefined;
   mcps: { id: string; name: string }[];
   skills: { id: string; name: string }[];
 }
@@ -2576,7 +2580,8 @@ export type AgentRequest =
   | AgentPhoneRequest
   | AgentPluginRequest
   | AgentTaskCreateRequest
-  | AgentBrowserControlRequest;
+  | AgentBrowserControlRequest
+  | AgentUnknownRequest;
 
 interface AgentRequestBase {
   id: string;
@@ -2649,6 +2654,17 @@ export interface AgentBrowserControlRequest extends AgentRequestBase {
     url: string | null;
     title: string | null;
   };
+}
+
+/**
+ * A request this build cannot draw: a type added after it, or one whose payload it could not read. It is shown, never
+ * dropped, and carries no actions.
+ */
+export interface AgentUnknownRequest extends AgentRequestBase {
+  type: "unknown";
+  outcome: null;
+  /** The server's name for it. */
+  requestType: string;
 }
 
 /** What a New task card created when the person confirmed it. */
@@ -4967,6 +4983,14 @@ export interface CodingTaskKeepalive {
 /** How the Router writes to people: default concise answers, or casual chat messages. */
 export type ReplyStyle = "default" | "chat";
 
+/** `reason`: unauthorized, payment_required, not_found, conflict, rate_limited, unavailable, rejected, unreachable or timeout. */
+export interface ModelTestResult {
+  ok: boolean;
+  reason?: string | undefined;
+  status?: number | undefined;
+  detail?: string | undefined;
+}
+
 export interface SettingsAgent {
   agent_id: string;
   name: string;
@@ -4976,6 +5000,8 @@ export interface SettingsAgent {
   selection?: AgentSelection | undefined;
   /** The model in effect, for choices the catalog does not describe. */
   model?: string | null | undefined;
+  /** Why it has no model: a member has to add a model profile first. */
+  unavailable?: string | undefined;
   model_display_name?: string | null | undefined;
   reasoning_effort?: string | null | undefined;
   /** Set for workers that run in an external runtime, such as Codex on a VM. */
@@ -4987,8 +5013,8 @@ export interface SettingsAgent {
 export interface AgentModels {
   workspace_id: string;
   agents: { router: SettingsAgent };
-  /** The workspace's default Task model. */
-  task_model: { selection: TaskModelSelection };
+  /** The workspace's default Task model; `unavailable` when it follows a model the deployment does not have. */
+  task_model: { selection: TaskModelSelection; unavailable?: string | undefined };
   /** The catalog models a Team Workspace can run on the platform. Absent in other Workspaces. */
   cloud_task_model_ids?: string[] | undefined;
   /**
@@ -5017,6 +5043,10 @@ export interface ModelProfile {
   name?: string | null | undefined;
   email?: string | null | undefined;
   key_hint?: string | null | undefined;
+  /** A Custom endpoint sends a new `Idempotency-Key` with each request and never retries one. */
+  idempotency_key?: boolean | undefined;
+  /** The names of a Custom endpoint's extra request headers; their values stay on the server. */
+  header_names?: string[] | undefined;
   disabled: boolean;
   status: string;
   version: string;
@@ -5178,6 +5208,8 @@ export interface ProviderPreset {
   keyOptional?: boolean;
   /** An endpoint outside the catalog: its models are listed when it connects; `protocol` fixes its protocol. */
   discover?: { protocol?: ModelProtocol; placeholder: string };
+  /** What the form starts with, leaving the key to the reader. */
+  defaults?: { baseUrl: string; model: string; idempotencyKey: boolean };
 }
 
 /** `catalog`, `profiles` and `agents` are null until read; `error`: the last read failed (`models.refresh`). */
@@ -7212,6 +7244,19 @@ export interface Calls {
    * Registers the device's APNs token (`token`, of `environment`) for the session `session`, to be told of
    * `workspace`'s Tasks (its `group`). Refused (`session_changed`) when another session is signed in now.
    */
+  /** What the Group's Router remembers about its sole owner; refused for anyone else. */
+  "standingMemory.read": {
+    params: { group: string };
+    result: StandingMemoryView;
+  };
+  "standingMemory.apply": {
+    params: { group: string; operation: StandingMemoryOperation };
+    result: null;
+  };
+  "standingMemory.setEnabled": {
+    params: { group: string; enabled: boolean };
+    result: null;
+  };
   "notifications.registerDevice": {
     params: {
       session: string;
@@ -7476,6 +7521,14 @@ export interface Calls {
   "stations.profiles": {
     params: { workspace: string; station: string };
     result: StationProfile[];
+  };
+  /**
+   * Lets Tasks on `station` run on the computer's own sign-in of `runtime`; `stations.profiles` then lists it. Only the
+   * computer's owner may. Fails with the station's words, such as that the runtime is not signed in there.
+   */
+  "stations.useOwnLogin": {
+    params: { workspace: string; station: string; runtime: string };
+    result: null;
   };
   /**
    * Makes a Task on `station` (its own chat) and sends its first message: its session and chat, and the Task as any
@@ -8482,6 +8535,8 @@ export interface Calls {
       use_credits?: boolean;
       name?: string;
       api_key?: string;
+      /** A Custom endpoint's profile. */
+      idempotency_key?: boolean;
     };
     result: null;
   };
@@ -8513,7 +8568,8 @@ export interface Calls {
   };
   /**
    * Adds an API-key profile. With `discover`, the endpoint's models are listed first and the profile serves them
-   * (`no_models` when it lists none). Named `name`, else for the endpoint's host.
+   * (`no_models` when it lists none); `models` names them instead. Named `name`, else for the endpoint's host.
+   * `headers` and `idempotency_key` are for a Custom endpoint.
    */
   "models.createProfile": {
     params: {
@@ -8524,8 +8580,24 @@ export interface Calls {
       base_url?: string;
       protocol?: ModelProtocol;
       discover?: boolean;
+      models?: string[];
+      headers?: Record<string, string>;
+      idempotency_key?: boolean;
     };
     result: ModelProfile;
+  };
+  /** Sends one small request to a Custom endpoint and answers what the provider said. Nothing is saved. */
+  "models.testProfile": {
+    params: {
+      workspace: string;
+      base_url: string;
+      api_key?: string;
+      protocol: ModelProtocol;
+      model: string;
+      headers?: Record<string, string>;
+      idempotency_key?: boolean;
+    };
+    result: ModelTestResult;
   };
   /** Sets an Agent's model: shown at once, saved in order per Agent; a failure reads the Agents again. */
   "models.setAgentModel": {
@@ -8568,10 +8640,16 @@ export interface Calls {
   };
   /**
    * Waits for a device-code sign-in to finish, asking at the interval the server says until it expires
-   * (`authorization_expired`); the profiles are read again. Cancelled with the call.
+   * (`authorization_expired`); the profiles are read again. Cancelled with the call. A client that kept the attempt
+   * over a restart gives what `begin` answered (`expires_at`, `interval`), which this core has not seen.
    */
   "models.signIn.wait": {
-    params: { workspace: string; attempt: string };
+    params: {
+      workspace: string;
+      attempt: string;
+      expires_at?: string;
+      interval?: number;
+    };
     result: ModelProfile;
   };
   /** Finishes a sign-in with the code (or the whole address) the page handed back; the profiles are read again. */
@@ -8656,6 +8734,10 @@ export interface Calls {
       skills?: { location: string }[];
       /** Text sent as attachments, such as Routine items, each with the app it came from, after the text's quotes. */
       attachedTexts?: { source?: string; text: string }[];
+      /** Passages of this conversation the message answers: they lead it, as every client shows a quote. */
+      quotes?: string[];
+      /** The person's reactions to messages since their last one: the Agent reads them, no client shows them. */
+      reactions?: { emoji?: string; author: "agent" | "user"; excerpt: string }[];
       /** Files that go with this message alone, apart from the draft, such as an inspected element's screenshot. */
       files?: { name: string; size: number; bytes: Uint8Array }[];
     };
@@ -9374,6 +9456,102 @@ export interface Calls {
     };
     result: { threadsReadAllSeq: number; unreadThreadCount: number };
   };
+  /** Reads a Task's whiteboard document and its ETag revision. */
+  "whiteboard.get": {
+    params: { groupId: string; boardId: string };
+    result: WhiteboardCoreGetResult;
+  };
+  /** Saves a Task's whiteboard document with ETag CAS (`If-Match`). */
+  "whiteboard.put": {
+    params: { groupId: string; boardId: string; board: unknown; ifMatch: string };
+    result: WhiteboardCorePutResult;
+  };
+  /** Pins a message attachment into the group's workspace files for a whiteboard node. */
+  "whiteboard.pinAttachment": {
+    params: {
+      groupId: string;
+      conversationId: string;
+      messageId: string;
+      attachmentIndex: number;
+    };
+    result: WhiteboardPinnedFile;
+  };
+  /** Uploads an image file to the group's files for a whiteboard node. */
+  "whiteboard.uploadFile": {
+    params: {
+      groupId: string;
+      fileName: string;
+      bytes: Uint8Array;
+      mimeType?: string;
+    };
+    result: WhiteboardPinnedFile;
+  };
+  /** Streams a media file (up to 512 MiB, e.g. MOV/M4V/MP4/WebM) via raw PUT. */
+  "whiteboard.uploadFileStream": {
+    params: {
+      groupId: string;
+      fileName: string;
+      bytes: Uint8Array;
+      mimeType?: string;
+    };
+    result: WhiteboardPinnedFile;
+  };
+  /** Transcodes an Apple image (HEIC/HEIF/TIFF) via the host's native tool (e.g. macOS `sips`). */
+  "whiteboard.transcodeImage": {
+    params: { bytes: Uint8Array; name: string; mediaType: string };
+    result: { bytes: Uint8Array; name: string; mediaType: string };
+  };
+  /** Exports a trimmed / muted / speed-adjusted video clip to MP4 via backend ffmpeg. */
+  "whiteboard.exportVideo": {
+    params: {
+      workspaceId: string;
+      boardId: string;
+      task_conversation_id: string;
+      source_file_path: string;
+      source_title?: string;
+      trim_start_ms: number;
+      trim_end_ms: number;
+      muted: boolean;
+      playback_rate: number;
+      format?: "mp4";
+    };
+    result: {
+      file_path: string;
+      mime_type: string;
+      name: string;
+      size: number;
+      duration_ms: number;
+    };
+  };
+  /** Normalizes Apple HEIC/HEIF/TIFF images on the backend when no local host transcoder exists. */
+  "whiteboard.normalizeMedia": {
+    params: {
+      workspaceId: string;
+      boardId: string;
+      taskConversationId: string;
+      fileName: string;
+      bytes: Uint8Array;
+      mimeType: string;
+    };
+    result: {
+      file_path: string;
+      mime_type: string;
+      name: string;
+      size: number;
+      natural_w: number;
+      natural_h: number;
+    };
+  };
+  /** Reads a group file's bytes for a whiteboard node; null when absent or unreadable. */
+  "whiteboard.readFile": {
+    params: { groupId: string; filePath: string };
+    result: FileBytes | null;
+  };
+  /** Runs a direct Task-scoped image operation (`remove_bg` / `upscale`) on a whiteboard node. */
+  "whiteboard.runImageOp": {
+    params: WhiteboardImageOpParams;
+    result: WhiteboardImageOpResult;
+  };
 }
 
 export type CallName = keyof Calls;
@@ -9438,6 +9616,33 @@ export interface TaskPinsValue {
 export type NotificationRegistration = { id: string };
 
 /** The Router chat's unread replies: its conversation (null while it has none), how many, and the newest. */
+export type StandingMemoryStatement = {
+  id: string;
+  text: string;
+  kind: string | null;
+  /** `owner` for what the person wrote, `auto` for what Comma noted from a conversation. */
+  origin: string | null;
+  pinned: boolean;
+  sourceSessionId: string | null;
+  createdAt: string | null;
+  confirmedAt: string | null;
+  expiresAt: string | null;
+};
+
+export type StandingMemoryView = {
+  /** Whether it is used now: off by the person's switch or by the organization. */
+  enabled: boolean;
+  workspaceEnabled: boolean;
+  orgDisabled: boolean;
+  statements: StandingMemoryStatement[];
+};
+
+export type StandingMemoryOperation =
+  | { op: "add"; text: string }
+  | { op: "replace"; id: string; text: string }
+  | { op: "remove" | "pin" | "unpin"; id: string }
+  | { op: "clear_all" };
+
 export type RouterUnread = {
   conversationId: string | null;
   unreadCount: number;
@@ -10309,3 +10514,42 @@ export type ImGuestClaimRedeemResult =
   | { status: "forbidden" }
   | { status: "busy" }
   | { status: "unavailable" };
+
+export type WhiteboardCoreGetResult =
+  | { kind: "ok"; board: unknown; revision: string }
+  | { kind: "not_found" }
+  | { kind: "error"; status?: number; message: string };
+
+export type WhiteboardCorePutResult =
+  | { kind: "ok"; board: unknown; revision: string }
+  | { kind: "conflict"; board: unknown; revision: string }
+  | { kind: "error"; status?: number; message: string };
+
+export interface WhiteboardPinnedFile {
+  path: string;
+  name: string;
+  size: number;
+}
+
+export type WhiteboardImageOpAction = "remove_bg" | "upscale";
+
+export interface WhiteboardImageOpParams {
+  workspaceId: string;
+  boardId: string;
+  client_request_id: string;
+  task_conversation_id: string;
+  action: WhiteboardImageOpAction;
+  source_node_id: string;
+  source_file_path: string;
+  source_title: string;
+}
+
+export interface WhiteboardImageOpResult {
+  file_path: string;
+  mime_type: string;
+  name: string;
+  size?: number;
+  action?: WhiteboardImageOpAction;
+  source_node_id?: string;
+  task_conversation_id?: string;
+}

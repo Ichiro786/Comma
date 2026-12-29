@@ -43,6 +43,7 @@ private fun android.content.Context.shortDate(millis: Long) =
 internal class VoiceSettingsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.string.ds_voice, KEY) {
     private val model = scope?.let { VoiceModel(it, MediaVoicePlayback()) }
     private val keys = model?.let { ApiKeysModel(it.feed, voice = true) }
+    private val engine = activity.linkRow(activity.getString(R.string.voice_engine_title)) { ctx.open(VoiceEnginePage(ctx, scope, changed = ::renderEngine)) }
     private val numbers = SettingsSection(activity, activity.getString(R.string.ds_voice_numbers))
     private val calls = SettingsSection(activity, activity.getString(R.string.ds_voice_calls))
     private val keyList = keys?.let { ApiKeysContent(ctx, it, embedded = true, open = ctx::open) }
@@ -50,12 +51,18 @@ internal class VoiceSettingsPage(ctx: SettingsContext) : WorkspacePage(ctx, R.st
     private var sheet: VoicePickerSheet? = null
 
     init {
-        layout.section(numbers, top = 0)
+        layout.section(SettingsSection(activity, null).add(engine), top = 0)
+        layout.section(numbers)
+        renderEngine()
         layout.section(calls)
         keyList?.sections?.forEach { layout.section(it) }
         layout.section(readiness)
         model?.feed?.follow()
         start { model?.refresh() }
+    }
+
+    private fun renderEngine() {
+        engine.value(activity.getString(surf.comma.android.voice.VoiceEngines.get(activity).settings.engine.title()), chevron = true)
     }
 
     override fun onClose() {
@@ -445,7 +452,7 @@ internal class CreateKeyPage(ctx: SettingsContext, private val model: ApiKeysMod
 
     private fun pickDate() {
         val current = expiry ?: return
-        DatePickerDialog(activity, { _, year, month, day ->
+        DatePickerDialog(activity, R.style.Theme_Comma_Picker, { _, year, month, day ->
             expiry = Calendar.getInstance().apply { set(year, month, day, 23, 59, 59) }
             render()
         }, current.get(Calendar.YEAR), current.get(Calendar.MONTH), current.get(Calendar.DAY_OF_MONTH)).apply {

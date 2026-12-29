@@ -257,6 +257,24 @@ if config_env() == :prod do
     ]
 end
 
+if config_env() != :test do
+  proactive_reflection_enabled =
+    case System.get_env("CFT_PROACTIVE_REFLECTION_ENABLED") do
+      nil -> comma_environment == "staging"
+      value -> String.trim(value) in ["1", "true"]
+    end
+
+  config :bridge_for_teams_core, BridgeForTeams.ProactiveReflection.Worker,
+    enabled: proactive_reflection_enabled,
+    mode:
+      (case System.get_env("CFT_PROACTIVE_REFLECTION_MODE") do
+         "preset_loops" -> :preset_loops
+         "legacy" -> :legacy
+         nil when comma_environment == "staging" -> :preset_loops
+         _ -> :legacy
+       end)
+end
+
 # The local Electron launcher persists this bearer in a gitignored file so
 # Forge can relaunch Main without another login. Keep ordinary/admin support
 # Sessions bounded to their production limits; only an explicitly marked local
@@ -1374,6 +1392,42 @@ comma_google_web_client_secret =
 
 if is_binary(comma_google_web_client_secret) and comma_google_web_client_secret != "" do
   config :comma_core, :google_auth, web_client_secret: comma_google_web_client_secret
+end
+
+# A deployment's own OAuth clients for plugin connections, the redirect URI
+# registered with each, and the Google Workspace scopes to ask (selfhost/configure.py).
+plugin_oauth = fn provider, key ->
+  case SalixStore.ConfigJson.get(salix_config, ["oauth", provider, key]) do
+    value when value in [nil, ""] -> nil
+    value -> value
+  end
+end
+
+plugin_oauth_apps =
+  for provider <- ~w(github google),
+      client_id = plugin_oauth.(provider, "client_id"),
+      client_secret = plugin_oauth.(provider, "client_secret"),
+      is_binary(client_id) and is_binary(client_secret),
+      into: %{},
+      do: {provider, %{"client_id" => client_id, "client_secret" => client_secret}}
+
+if plugin_oauth_apps != %{} do
+  config :salix_web, :default_oauth_apps, plugin_oauth_apps
+end
+
+plugin_redirect_uris =
+  for provider <- ~w(github google),
+      redirect_uri = plugin_oauth.(provider, "redirect_uri"),
+      is_binary(redirect_uri),
+      into: %{},
+      do: {provider, redirect_uri}
+
+if plugin_redirect_uris != %{} do
+  config :salix_web, :oauth_redirect_uris, plugin_redirect_uris
+end
+
+if match?([_ | _], plugin_oauth.("google", "scopes")) do
+  config :salix_web, :google_workspace_scopes, plugin_oauth.("google", "scopes")
 end
 
 signup_cap =

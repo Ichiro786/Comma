@@ -19,6 +19,7 @@ import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.DrawableWrapper
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
 import android.Manifest
 import android.content.pm.PackageManager
 import android.text.InputType
@@ -32,6 +33,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -40,7 +42,7 @@ import surf.comma.android.scroll.widget.ScrollContainer
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
@@ -58,7 +60,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import surf.comma.android.R
+import surf.comma.android.ui.theme.SurfaceTick
+import surf.comma.android.ui.widget.Notice
+import surf.comma.android.media.picker.MediaAccess
+import surf.comma.android.media.picker.MediaPickerChoice
+import surf.comma.android.media.picker.MediaPickerSheet
+import surf.comma.android.media.picker.MediaThumbnailStore
 import surf.comma.android.media.PickedFile
 import surf.comma.android.platform.logging.AppLog
 import java.io.File
@@ -66,6 +75,7 @@ import java.util.UUID
 import surf.comma.android.ui.widget.GlassPress
 import surf.comma.android.ui.widget.GlassShape
 import surf.comma.android.ui.widget.LiquidGlass
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
@@ -92,6 +102,17 @@ class ComposerView @JvmOverloads constructor(
 
     // ---- Public API ----
 
+    /** The message being answered, shown over the field; null answers none. The host keeps and clears it. */
+    var reply: ComposerReply? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            render(animate = true)
+        }
+
+    /** The cross on [reply] was tapped. */
+    var onReplyCancelled: (() -> Unit)? = null
+
     /** Send tapped. The input still holds the text while this runs; see [captureSendSnapshot]. */
     var onSend: ((text: String, attachments: List<ComposerAttachment>) -> Unit)? = null
 
@@ -104,6 +125,13 @@ class ComposerView @JvmOverloads constructor(
      * Hosts move page content (an empty state, the list's bottom inset) by it each animation frame.
      */
     var onImeOffset: ((Float) -> Unit)? = null
+
+    /** Opens the chat's model choice from the plus menu; null leaves that row out. */
+    var onChooseModel: (() -> Unit)? = null
+        set(value) {
+            field = value
+            menu.bind(AttachMenuState.of(model, value != null))
+        }
 
     /** New files were attached; start uploading them and report back with [setAttachmentState]. */
     var onAttachmentsAdded: ((List<ComposerAttachment>) -> Unit)? = null
@@ -238,6 +266,9 @@ class ComposerView @JvmOverloads constructor(
     /** Actual capsule edge in the parent, including the current keyboard/panel translation. */
     val capsuleTop: Float get() = y + pill.y
 
+    /** Puts the caret in the field and brings the keyboard up. */
+    fun focus() = focusInput()
+
     /**
      * Adds [text] to the draft after a blank line and, with [focus], raises the keyboard on it. The member sends it;
      * nothing is sent here. The added words fade in where they land.
@@ -354,6 +385,7 @@ class ComposerView @JvmOverloads constructor(
     private val pill = ComposerPill(context, style)
     private val stripScroll = ScrollContainer(context).apply { orientation = ScrollContainer.HORIZONTAL }
     private val strip = LinearLayout(context)
+    private val replyBar = ComposerReplyBar(context, style) { onReplyCancelled?.invoke() }
     private val plusButton = iconButton(R.drawable.ic_composer_plus, R.string.composer_attach)
 
     /** Standing apart from the field, the button presses as glass of its own. */
@@ -386,10 +418,19 @@ class ComposerView @JvmOverloads constructor(
             AttachEntry.CAMERA -> launchCamera()
             AttachEntry.PHOTOS -> launchPhotos()
             AttachEntry.FILES -> launchFiles()
+            AttachEntry.MODEL -> onChooseModel?.invoke()
         }
     }, onDismiss = { closeMenu() })
 
     private val backCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            if (menu.shown) menu.followBack(backEvent.progress)
+        }
+
+        override fun handleOnBackCancelled() {
+            if (menu.shown) menu.cancelBack()
+        }
+
         override fun handleOnBackPressed() = if (menu.shown) closeMenu() else dictation.cancel()
     }
 
@@ -413,6 +454,12 @@ class ComposerView @JvmOverloads constructor(
     }
     /** The photo picker's own cap; replaceable in tests. */
     internal var systemPhotoLimit: () -> Int = CappedPhotoPicker::systemLimit
+    /** Whether "+" opens the app's own picker or the system's, the member's choice; replaceable in tests. */
+    internal var useSystemPicker: () -> Boolean = { MediaPickerChoice.system(context) }
+    private var mediaAccessLauncher: ActivityResultLauncher<Array<String>>? = null
+    /** The app's own picker while it is open. */
+    internal var mediaSheet: MediaPickerSheet? = null
+        private set
     /** This composer's place among the activity's attached composers, which keys its results; -1 while detached. */
     private var resultSlot = -1
 
@@ -440,6 +487,7 @@ class ComposerView @JvmOverloads constructor(
             addView(strip, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         }
         strip.orientation = LinearLayout.HORIZONTAL
+        pill.addView(replyBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         pill.addView(stripScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val button = style.dp(BUTTON_DP)
@@ -449,6 +497,7 @@ class ComposerView @JvmOverloads constructor(
         plusButton.setOnClickListener {
             if (dictation.busy) dictation.cancel() else if (menu.shown) closeMenu() else openMenu()
         }
+        plusButton.setOnTouchListener(PlusSlide())
         leading.addView(plusButton, LayoutParams(button, button, Gravity.CENTER))
 
         val center = FrameLayout(context)
@@ -568,7 +617,7 @@ class ComposerView @JvmOverloads constructor(
         }
     }
 
-    private fun expanded(): Boolean = !dictation.busy && (editText.hasFocus() || model.attachments.isNotEmpty())
+    private fun expanded(): Boolean = !dictation.busy && (editText.hasFocus() || model.attachments.isNotEmpty() || reply != null)
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -577,7 +626,7 @@ class ComposerView @JvmOverloads constructor(
 
     private fun compactHeight() = resources.configuration.screenHeightDp < 480
 
-    private fun draftNeedsOwnRow(): Boolean = expanded() && (!compactHeight() || model.attachments.isNotEmpty())
+    private fun draftNeedsOwnRow(): Boolean = expanded() && (!compactHeight() || model.attachments.isNotEmpty() || reply != null)
 
     private var plusOnCard: Boolean? = null
 
@@ -668,6 +717,7 @@ class ComposerView @JvmOverloads constructor(
 
     private fun render(animate: Boolean) {
         val animated = animate && ComposerStyle.motionEnabled && isLaidOut
+        replyBar.bind(reply.takeIf { !dictation.busy })
         stripScroll.visibility = if (model.attachments.isNotEmpty() && !dictation.busy) VISIBLE else GONE
         row.refresh(animate = false)
 
@@ -679,7 +729,7 @@ class ComposerView @JvmOverloads constructor(
             if (dictation.busy) R.string.composer_dictate_cancel
             else if (menu.shown) R.string.composer_attach_close else R.string.composer_attach,
         )
-        menu.bind(AttachMenuState.of(model))
+        menu.bind(AttachMenuState.of(model, onChooseModel != null))
         backCallback.isEnabled = menu.shown || dictation.busy
     }
 
@@ -734,7 +784,7 @@ class ComposerView @JvmOverloads constructor(
         val draftText = model.text
         val outgoingText = draftText.trim()
         val outgoing = attachments
-        performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        SurfaceTick.CONFIRM.on(this)
         fun complete(accepted: Boolean) {
             submitting = false
             if (accepted) {
@@ -782,6 +832,9 @@ class ComposerView @JvmOverloads constructor(
     }
 
     // ---- Attachments ----
+
+    /** Adds files shared into the app to the draft, as picked ones are. */
+    fun attachShared(uris: List<Uri>) = addUris(uris)
 
     private fun addUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -857,6 +910,12 @@ class ComposerView @JvmOverloads constructor(
     }
 
     private fun launchPhotos() {
+        pickingQuestion = null
+        if (model.remainingSlots <= 0) return toast(R.string.composer_attach_limit, ComposerModel.MAX_ATTACHMENTS)
+        if (useSystemPicker()) launchSystemPhotos() else openOwnPicker()
+    }
+
+    private fun launchSystemPhotos() {
         when (val pick = PhotoPick.forRemaining(model.remainingSlots, systemPhotoLimit())) {
             PhotoPick.None -> toast(R.string.composer_attach_limit, ComposerModel.MAX_ATTACHMENTS)
             PhotoPick.Single ->
@@ -870,10 +929,16 @@ class ComposerView @JvmOverloads constructor(
      * go to [onQuestionImagesPicked], never into the draft.
      */
     fun pickQuestionImages(questionMessageId: String, remaining: Int) {
-        val pick = PhotoPick.forRemaining(remaining, systemPhotoLimit())
-        if (pick == PhotoPick.None) return toast(R.string.composer_attach_limit, ComposerModel.MAX_ATTACHMENTS)
+        if (remaining <= 0) return toast(R.string.composer_attach_limit, ComposerModel.MAX_ATTACHMENTS)
         pickingQuestion = questionMessageId
-        when (pick) {
+        questionRemaining = remaining
+        if (useSystemPicker()) launchSystemQuestionImages() else openOwnPicker()
+    }
+
+    private var questionRemaining = 0
+
+    private fun launchSystemQuestionImages() {
+        when (val pick = PhotoPick.forRemaining(questionRemaining, systemPhotoLimit())) {
             PhotoPick.None -> Unit
             PhotoPick.Single ->
                 questionPhotoLauncher?.open(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -886,6 +951,102 @@ class ComposerView @JvmOverloads constructor(
         val question = pickingQuestion ?: return
         pickingQuestion = null
         if (picked.isNotEmpty()) onQuestionImagesPicked?.invoke(question, picked)
+    }
+
+    /**
+     * The app's own picker, over the window. It needs to read the device's media: asked the first time, and the
+     * system picker, which needs no permission, takes over when the answer is no.
+     */
+    private fun openOwnPicker() {
+        val activity = hostActivity() as? ComponentActivity
+        if (activity == null) return launchSystemPick()
+        if (MediaAccess.of(context) == MediaAccess.NONE) {
+            val app = context.applicationContext
+            CoroutineScope(Dispatchers.IO).launch { MediaThumbnailStore.forget(app) }
+            mediaAccessLauncher?.open(MediaAccess.PERMISSIONS)
+            return
+        }
+        showMediaSheet(activity)
+    }
+
+    /** The "+" in the window, at rest: what the picker grows out of. Null when it is not on screen. */
+    private fun plusInWindow(): RectF? {
+        if (!plusButton.isShown || plusButton.width == 0) return null
+        val at = IntArray(2).also(plusButton::getLocationInWindow)
+        val x = at[0] + plusButton.width * plusButton.scaleX / 2f
+        val y = at[1] + plusButton.height * plusButton.scaleY / 2f
+        return RectF(x - plusButton.width / 2f, y - plusButton.height / 2f, x + plusButton.width / 2f, y + plusButton.height / 2f)
+    }
+
+    private fun showMediaSheet(activity: ComponentActivity) {
+        if (mediaSheet != null) return
+        dismiss()
+        val question = pickingQuestion
+        val limit = if (question != null) questionRemaining else model.remainingSlots
+        if (limit <= 0) return
+        val sheet = readySheet?.takeIf { question == null && it.limit == limit } ?: makeMediaSheet(activity, limit, question)
+        if (sheet !== readySheet) readySheet?.remove()
+        readySheet = null
+        mediaSheet = sheet
+        sheet.show(if (question == null) plusInWindow() else null)
+    }
+
+    /** A picker made while the menu that leads to it is open, so that choosing Photos only has to show it. */
+    private var readySheet: MediaPickerSheet? = null
+    private val getReady = Runnable {
+        val activity = hostActivity() as? ComponentActivity ?: return@Runnable
+        val limit = model.remainingSlots
+        if (!menu.shown || mediaSheet != null || limit <= 0 || useSystemPicker() || MediaAccess.of(context) == MediaAccess.NONE) return@Runnable
+        val sheet = readySheet?.takeIf { it.limit == limit } ?: makeMediaSheet(activity, limit, null).also {
+            readySheet?.remove()
+            readySheet = it
+        }
+        // A part at a time, each when the main thread has nothing better to do.
+        Looper.myQueue().addIdleHandler { readySheet === sheet && sheet.prepare() }
+    }
+
+    private fun makeMediaSheet(activity: ComponentActivity, limit: Int, question: String?) =
+        MediaPickerSheet(activity, limit, question != null, object : MediaPickerSheet.Actions {
+            override fun picked(uris: List<Uri>) {
+                mediaSheet = null
+                if (question != null) onQuestionPicked(uris) else onPicked(uris)
+            }
+
+            override fun camera() {
+                mediaSheet = null
+                launchCamera()
+            }
+
+            override fun files() {
+                mediaSheet = null
+                launchFiles()
+            }
+
+            override fun systemPicker() {
+                mediaSheet = null
+                launchSystemPick()
+            }
+
+            override fun selectMore() {
+                mediaAccessLauncher?.open(MediaAccess.PERMISSIONS)
+            }
+
+            override fun closed() {
+                mediaSheet = null
+                pickingQuestion = null
+            }
+        })
+
+    private fun launchSystemPick() {
+        if (pickingQuestion != null) launchSystemQuestionImages() else launchSystemPhotos()
+    }
+
+    private fun onMediaAccess() {
+        setPicking(false)
+        val open = mediaSheet
+        if (open != null) return open.refresh()
+        val activity = hostActivity() as? ComponentActivity ?: return
+        if (MediaAccess.of(context) == MediaAccess.NONE) launchSystemPick() else showMediaSheet(activity)
     }
 
     private fun launchFiles() {
@@ -928,9 +1089,59 @@ class ComposerView @JvmOverloads constructor(
         // Above everything the host added after the composer (the task pill, for one).
         menu.bringToFront()
         applyTranslation()
-        menu.show()
+        menu.show(plusButton)
+        removeCallbacks(getReady)
+        postDelayed(getReady, READY_AFTER_MS)
+        SurfaceTick.SELECT.on(plusButton)
         rotatePlus()
         render(animate = true)
+    }
+
+    /** A finger held on "+", or drawn up from it, opens the menu and goes on to a row without letting go. */
+    private inner class PlusSlide : OnTouchListener {
+        private var x = 0f
+        private var y = 0f
+        private var tracking = false
+        /** The card opens over "+", so the finger starts on its last row: only one that has moved off is choosing. */
+        private var moved = false
+        private val open = Runnable {
+            if (menu.shown || dictation.busy) return@Runnable
+            tracking = true
+            plusButton.parent?.requestDisallowInterceptTouchEvent(true)
+            openMenu()
+        }
+
+        @SuppressLint("ClickableViewAccessibility") // A tap is still the button's click.
+        override fun onTouch(view: View, event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    x = event.rawX
+                    y = event.rawY
+                    tracking = false
+                    moved = false
+                    view.postDelayed(open, HOLD_MS)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!tracking && y - event.rawY > ViewConfiguration.get(context).scaledTouchSlop) {
+                        view.removeCallbacks(open)
+                        open.run()
+                    }
+                    if (hypot(event.rawX - x, event.rawY - y) > style.dp(SLIDE_FROM_DP)) moved = true
+                    if (tracking && moved) menu.slide(event.rawX, event.rawY)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.removeCallbacks(open)
+                    if (tracking) {
+                        tracking = false
+                        view.isPressed = false
+                        if (event.actionMasked == MotionEvent.ACTION_UP) menu.release()
+                        // Its click would close what the hold opened.
+                        return true
+                    }
+                }
+            }
+            return tracking
+        }
     }
 
     private fun closeMenu() {
@@ -1101,11 +1312,13 @@ class ComposerView @JvmOverloads constructor(
         activity.savedStateRegistry.consumeRestoredStateForKey(stateKey)?.let {
             pendingCameraUri = it.getParcelable(STATE_CAMERA_URI, Uri::class.java)
             pickingQuestion = it.getString(STATE_QUESTION)
+            questionRemaining = it.getInt(STATE_QUESTION_REMAINING)
         }
         activity.savedStateRegistry.registerSavedStateProvider(stateKey) {
             Bundle().apply {
                 putParcelable(STATE_CAMERA_URI, pendingCameraUri)
                 putString(STATE_QUESTION, pickingQuestion)
+                putInt(STATE_QUESTION_REMAINING, questionRemaining)
             }
         }
         // Every answer, nothing picked included, ends the pick.
@@ -1133,14 +1346,25 @@ class ComposerView @JvmOverloads constructor(
             microphoneAnswer?.complete(granted)
             microphoneAnswer = null
         }
+        mediaAccessLauncher = registry.register("$KEY_MEDIA.$slot", ActivityResultContracts.RequestMultiplePermissions()) {
+            onMediaAccess()
+        }
         activity.onBackPressedDispatcher.addCallback(backCallback)
         activity.lifecycle.addObserver(returnWatch)
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        if (menu.shown) menu.drop()
         // Its answer can no longer reach this composer.
         setPicking(false)
+        mediaSheet?.remove()
+        mediaSheet = null
+        removeCallbacks(getReady)
+        readySheet?.remove()
+        readySheet = null
+        mediaAccessLauncher?.unregister()
+        mediaAccessLauncher = null
         dictation.cancel()
         listOf(cameraLauncher, photosLauncher, photoLauncher, documentLauncher, questionPhotosLauncher, questionPhotoLauncher,
             microphoneLauncher).forEach { it?.unregister() }
@@ -1177,7 +1401,7 @@ class ComposerView @JvmOverloads constructor(
     }
 
     private fun toast(message: Int, vararg args: Any) {
-        Toast.makeText(context, context.getString(message, *args), Toast.LENGTH_SHORT).show()
+        Notice.show(context, context.getString(message, *args))
     }
 
     // ---- Send snapshot ----
@@ -1241,6 +1465,12 @@ class ComposerView @JvmOverloads constructor(
         const val CAMERA_DIRECTORY = "composer-camera"
         const val KEY_CAMERA = "comma.composer.camera"
         const val KEY_PHOTOS = "comma.composer.photos"
+        const val HOLD_MS = 220L
+        /** Once the menu has grown out of "+" and lies still. */
+        const val READY_AFTER_MS = 380L
+        const val SLIDE_FROM_DP = 24
+        const val KEY_MEDIA = "comma.composer.media"
+        const val STATE_QUESTION_REMAINING = "question_remaining"
         const val KEY_PHOTO = "comma.composer.photo"
         const val KEY_DOCUMENT = "comma.composer.document"
         const val KEY_QUESTION_PHOTOS = "comma.composer.question.photos"

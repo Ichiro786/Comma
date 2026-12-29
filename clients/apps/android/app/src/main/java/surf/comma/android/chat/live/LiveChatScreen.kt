@@ -37,6 +37,7 @@ import surf.comma.android.ui.theme.UiSansTypeface
 import surf.comma.android.tasks.ui.TaskRefCardLayout
 import surf.comma.android.tasks.ui.TaskTheme
 import surf.comma.android.auth.AuthState
+import surf.comma.android.ui.widget.Notice
 import surf.comma.android.voice.CallController
 import surf.comma.android.voice.CallControllerState
 import surf.comma.android.voice.ui.CallLog
@@ -53,6 +54,7 @@ import surf.comma.android.chat.render.MessageLayoutPrecomputer
 import surf.comma.android.chat.render.PreparedChatMessage
 import surf.comma.android.chat.render.codeSyntaxTheme
 import surf.comma.android.conversation.AgentRequest
+import surf.comma.android.platform.DeviceConfirmation
 import surf.comma.android.conversation.ChatView
 import surf.comma.android.conversation.ConversationState
 import surf.comma.android.conversation.RouterThreads
@@ -61,7 +63,10 @@ import surf.comma.android.scroll.widget.RecyclerView
 import surf.comma.android.ui.connection.ConnectionRetryTarget
 import surf.comma.android.ui.connection.connectionAvailability
 import surf.comma.android.ui.connection.mountConnectionError
+import surf.comma.android.ui.EmojiPanel
 import surf.comma.android.ui.MessageActionsPopup
+import surf.comma.android.ui.ReactionChoice
+import surf.comma.android.chat.render.ReplySwipe
 import surf.comma.android.media.*
 import surf.comma.android.media.viewer.ChatMediaLink
 import surf.comma.android.media.viewer.ImageViewerActivity
@@ -161,7 +166,7 @@ class LiveChatScreen(
     private var uploadBinding: kotlinx.coroutines.Job? = null
     /** The images added to question cards' other answers, apart from the composer's draft. */
     private val questionImages = QuestionImages(media.http, preprocessor, owner.lifecycleScope, repository) {
-        Toast.makeText(activity, R.string.chat_question_upload_failed, Toast.LENGTH_SHORT).show()
+        Notice.show(activity, R.string.chat_question_upload_failed)
     }
     /** What the Agent's question cards do here: answer through the core, add images through the composer's picker. */
     private val questions = object : QuestionCardHost {
@@ -226,6 +231,52 @@ class LiveChatScreen(
             AgentRequestFillDialog(activity, request) { values ->
                 owner.lifecycleScope.launch { done(repository.fillRequest(request.id, values)) }
             }.show()
+        }
+
+        override fun decide(request: AgentRequest, approved: Boolean, done: (AgentDecision) -> Unit) {
+            val phone = request.phone ?: return done(AgentDecision.FAILED)
+            // Held from the tap: the answer goes to the conversation that asked, or nowhere.
+            val conversation = repository.state.value.conversationId ?: return done(AgentDecision.FAILED)
+            fun send() {
+                owner.lifecycleScope.launch {
+                    val taken = repository.decideRequest(conversation, request.id, approved)
+                    done(if (taken) AgentDecision.SENT else AgentDecision.FAILED)
+                }
+            }
+            if (!approved) return send()
+            DeviceConfirmation.confirm(activity, activity.getString(R.string.chat_request_confirm_title, phone.name)) {
+                if (it) send() else done(AgentDecision.NOT_CONFIRMED)
+            }
+        }
+
+        /** The Task made for each request, so a report that did not arrive is sent again without a second Task. */
+        private val madeTasks = HashMap<String, String>()
+
+        override fun createTask(request: AgentRequest, done: (Boolean) -> Unit) {
+            val draft = request.taskDraft ?: return done(false)
+            val conversation = repository.state.value.conversationId ?: return done(false)
+            fun report(taskId: String) {
+                owner.lifecycleScope.launch {
+                    done(repository.completeTaskCreate(conversation, request.id, taskId))
+                }
+            }
+            madeTasks[request.id]?.let { return report(it) }
+            val make = onCreateTask ?: return done(false)
+            make(draft.prompt) { taskId ->
+                madeTasks[request.id] = taskId
+                report(taskId)
+            }
+        }
+
+        override fun openBrowser(): Boolean {
+            onTakeOverBrowser?.let {
+                it()
+                return true
+            }
+            val participant = lastState?.participant?.participantId?.takeIf(String::isNotEmpty) ?: return false
+            val open = onOpenBrowser ?: return false
+            open(participant)
+            return true
         }
 
         override fun shareLocation(requestId: String, always: Boolean, done: (AgentLocationAnswer) -> Unit) {
@@ -295,8 +346,8 @@ class LiveChatScreen(
         sessions = taskSessions, repository = taskData)
     private val sendFlow = ChatSendFlow(owner.lifecycleScope, composer, timeline, flight,
         draftRequestId = { draft.requestId },
-        sendDraft = { text, attachments -> draft.send(text, attachments, triggerMenu.skillLocations(text)) },
-        onRefused = { Toast.makeText(activity, R.string.chat_send_not_ready, Toast.LENGTH_SHORT).show() },
+        sendDraft = { text, attachments -> sendDraft(text, attachments) },
+        onRefused = { Notice.show(activity, R.string.chat_send_not_ready) },
     )
     private val workspace = surf.comma.android.workspace.WorkspaceGraph.get(activity)
     private val triggerMenu = TriggerMenu(activity, composer.field, isRouter = !embedded,
@@ -310,6 +361,9 @@ class LiveChatScreen(
     private val draftText = ChatDraftText(composer.field, repository, triggerMenu, owner.lifecycleScope, composer::cancelDictation)
     private val calls = CallController.get(activity)
     private val callLog = CallLogStore(activity)
+    private val reactions = surf.comma.android.conversation.MessageReactions.get(activity)
+    /** The message being answered in each conversation this page has shown. */
+    private val replies = HashMap<String, QuotedReply>()
     /** Bumped when a call is logged, so the timeline lays out again with its row. */
     private val callLogVersion = MutableStateFlow(0)
     /** Advances when People names another person writing in this conversation (a Task together). */
@@ -317,6 +371,9 @@ class LiveChatScreen(
     private val writers = surf.comma.android.people.ConversationWriters(activity) { namesRead.value++ }
     private var followNewCall = false
     private var voiceAvailable = false
+    /** Comma's own voice, or an engine of the person's that does without it. */
+    private val callsAvailable get() = voiceAvailable ||
+        (session.value !is AuthState.Login && session.value != AuthState.Unconfigured && surf.comma.android.voice.VoiceEngines.get(activity).callsWithoutComma)
     private var prepared: List<PreparedChatMessage> = emptyList()
     private var lastState: ConversationState? = null
     private var retryTargets: Map<Long, String> = emptyMap()
@@ -349,6 +406,12 @@ class LiveChatScreen(
 
     /** Opens the remote browser of the conversation's participant; unset, the bar offers none. */
     var onOpenBrowser: ((participant: String) -> Unit)? = null
+
+    /** Opens the New task sheet on an Agent's draft; `created` hears the Task made. Unset, the card cannot. */
+    var onCreateTask: ((prompt: String, created: (taskId: String) -> Unit) -> Unit)? = null
+
+    /** Opens the browser a request card asks the person to take over, where the page has its own way. */
+    var onTakeOverBrowser: (() -> Unit)? = null
 
     private fun showBrowserButton(state: ConversationState) {
         val shown = onOpenBrowser != null && !state.participant?.participantId.isNullOrEmpty()
@@ -519,7 +582,7 @@ class LiveChatScreen(
                 awaitLaidOut()
                 // A StateFlow collector that is still rendering skips to the newest state.
                 combine(repository.state, callLogVersion, questionImages.shown, repository.requests,
-                    combine(tasks.known, suggestions, namesRead, localSettings.map { it.routerThreads }.distinctUntilChanged()) { _, _, _, _ -> }
+                    combine(combine(tasks.known, reactions.version) { _, _ -> }, suggestions, namesRead, localSettings.map { it.routerThreads }.distinctUntilChanged()) { _, _, _, _ -> }
                 ) { state, _, _, _, _ -> state }.collect(::render)
             }
         }
@@ -535,7 +598,7 @@ class LiveChatScreen(
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 calls.state.collect { call ->
-                    topBar.setCall(available = voiceAvailable, live = call.busy)
+                    topBar.setCall(available = callsAvailable, live = call.busy)
                     updateChromePatches()
                     logCall(call)
                 }
@@ -573,7 +636,7 @@ class LiveChatScreen(
     }
 
     private fun showCallButton() {
-        topBar.setCall(available = voiceAvailable, live = calls.state.value.busy)
+        topBar.setCall(available = callsAvailable, live = calls.state.value.busy)
         updateChromePatches()
     }
 
@@ -629,9 +692,12 @@ class LiveChatScreen(
             ?.requests.orEmpty()
         val knownTasks = tasks.known.value
         val writers = writers.writers(state.timeline, task = embedded)
+        val reacted = state.scope?.takeIf { conversationId.isNotEmpty() }
+            ?.let { scope -> reactions.of(scope.accountId, conversationId) }.orEmpty()
+            .mapNotNull { (id, reaction) -> reaction.emoji?.let { id to it } }.toMap()
         val mapped = withContext(Background.compute) {
             mapConversation(state, labels, questionImages = questionShown, requests = shownRequests, tasks = knownTasks,
-                writers = writers, threads = threads) { attachment ->
+                writers = writers, threads = threads, reactions = reacted) { attachment ->
                 val source = attachment.file.source
                 if (source == null || attachment.display == AttachmentDisplay.FILE) attachment.copy(session = captured?.id) else {
                     val dimensions = frozenSizes.getOrPut(source) {
@@ -664,6 +730,7 @@ class LiveChatScreen(
         messageEntries = mapped.messageEntries
         tasks.onConversation(state)
         sendFlow.showConversation(state.conversationId)
+        showReply()
         if (prepared.isEmpty() && rows.size > FIRST_SCREEN_MIN_ROWS) {
             // Opening a long conversation: show the newest screen first, then lay out the rest.
             // The rest arrives as a prepend, which the timeline anchors so nothing moves.
@@ -757,7 +824,7 @@ class LiveChatScreen(
         owner.lifecycleScope.launch {
             val sent = repository.send(suggestion.prompt, consumeDraft = false)
             if (sent != null) timeline.followLatest()
-            else Toast.makeText(activity, R.string.chat_send_not_ready, Toast.LENGTH_SHORT).show()
+            else Notice.show(activity, R.string.chat_send_not_ready)
         }
     }
 
@@ -769,7 +836,7 @@ class LiveChatScreen(
         owner.lifecycleScope.launch {
             val sent = repository.send(text, consumeDraft = false)
             if (sent != null) timeline.followLatest()
-            else Toast.makeText(activity, R.string.chat_send_not_ready, Toast.LENGTH_SHORT).show()
+            else Notice.show(activity, R.string.chat_send_not_ready)
         }
     }
 
@@ -876,6 +943,9 @@ class LiveChatScreen(
 
     fun focusComposer() = composer.focusInput()
 
+    /** Adds files shared into the app to the draft; nothing is sent. */
+    fun attachShared(uris: List<android.net.Uri>) = composer.attachShared(uris)
+
     /** Puts the keyboard and the attachment panel away, e.g. as the sidebar comes out. */
     fun dismissInput() = composer.dismiss()
 
@@ -884,11 +954,81 @@ class LiveChatScreen(
 
     /**
      * Drags that start on the composer (or the keyboard gap under it) belong to it, never to the
-     * sidebar. [x] and [y] are in [root]'s coordinates.
+     * sidebar; so do those that pull a message to answer it. [x] and [y] are in [root]'s coordinates.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun excludesSidebarDragAt(x: Float, y: Float): Boolean =
-        y >= composer.y
+    fun excludesSidebarDragAt(x: Float, y: Float): Boolean {
+        if (y >= composer.y) return true
+        val origin = android.graphics.Rect()
+        root.offsetDescendantRectToMyCoords(timeline, origin)
+        return timeline.repliesByDragAt(x - origin.left, y - origin.top)
+    }
+
+    /** Answers [item]'s message: the composer shows it and the next message quotes it. */
+    private fun replyTo(item: PreparedChatMessage) {
+        val conversation = repository.state.value.conversationId ?: return
+        val words = surf.comma.android.chat.render.SelectableText.build(item.contents).toString()
+            .ifBlank { item.message.text.takeIf { ReplySwipe.card(item) }.orEmpty() }
+        if (words.isBlank()) return
+        replies[conversation] = QuotedReply(messageIdOf(item), other = item.message.role != ChatRole.USER, QuotedReply.textOf(words))
+        showReply()
+        composer.focus()
+    }
+
+    /** The composer shows the reply of the conversation on the page. */
+    private fun showReply() {
+        composer.reply = repository.state.value.conversationId?.let(replies::get)?.let { reply ->
+            surf.comma.android.ui.composer.ComposerReply(
+                activity.getString(if (reply.other) R.string.composer_reply_to else R.string.composer_reply_to_self), reply.text)
+        }
+    }
+
+    /** Sends the draft with what it answers and the reactions the Agent has not heard of. */
+    private suspend fun sendDraft(text: String, attachments: List<surf.comma.android.ui.composer.ComposerAttachment>): Boolean {
+        val state = repository.state.value
+        val conversation = state.conversationId
+        val account = state.scope?.accountId
+        // A command is read by its exact text, so nothing goes with it: the reply and the reactions wait.
+        val command = text.trimStart().startsWith("/")
+        val reply = conversation?.let(replies::get).takeUnless { command }
+        // Files alone take no reactions: the Agent reads them beside words.
+        val untold = if (conversation == null || account == null || command || text.isBlank()) emptyList()
+            else reactions.untold(account, conversation)
+        val sent = draft.send(text, attachments, triggerMenu.skillLocations(text), reply?.text, untold)
+        if (sent && conversation != null) {
+            if (account != null) reactions.markTold(account, conversation, untold)
+            if (reply != null && replies[conversation] === reply) replies.remove(conversation)
+            showReply()
+        }
+        return sent
+    }
+
+    private fun messageIdOf(item: PreparedChatMessage): String? {
+        val key = rowEntries[item.message.id] ?: return null
+        return messageEntries.entries.firstOrNull { it.value == key }?.key
+    }
+
+    private fun reactionsFor(item: PreparedChatMessage): ReactionChoice? {
+        val messageId = messageIdOf(item) ?: return null
+        val state = repository.state.value
+        val account = state.scope?.accountId ?: return null
+        val conversation = state.conversationId ?: return null
+        fun react(emoji: String?) = reactions.set(account, conversation, messageId, emoji,
+            agent = item.message.role != ChatRole.USER, excerpt = collapseReplyQuote(item.message.text))
+        return ReactionChoice(reactions.of(account, conversation)[messageId]?.emoji, ::react) { message, from ->
+            EmojiPanel(activity, MessageActionsPopup.emojiAnchor(message, from, collapseReplyQuote(item.message.text)), ::react).show()
+        }
+    }
+
+    /** A tapped reaction says whose it is, and is taken back or changed there. */
+    private fun showReaction(anchor: android.view.View, item: PreparedChatMessage) {
+        val choice = reactionsFor(item) ?: return
+        val emoji = choice.current ?: return
+        surf.comma.android.ui.ActionMenu(activity)
+            .header(activity.getString(R.string.reaction_yours, emoji))
+            .item(activity.getString(R.string.reaction_change)) { choice.onMore(anchor, anchor) }
+            .item(activity.getString(R.string.reaction_remove), destructive = true) { choice.onReact(null) }
+            .show(anchor)
+    }
 
     private fun bindTimeline() {
         scrollToLatest.bindTo(timeline, body::setBottomOverflow)
@@ -902,8 +1042,13 @@ class LiveChatScreen(
         timeline.onLongPressMessage = { anchor, item ->
             // Select all copies the whole message, including text beyond a reference card.
             val blocks = rowEntries[item.message.id]?.let { key -> lastState?.let { entryBlocks(it, key, tasks.known.value, labels) } }
-            MessageActionsPopup.show(anchor, item, blocks ?: item.contents)
+            val own = ReplySwipe.answerable(item)
+            MessageActionsPopup.show(anchor, item, blocks ?: item.contents, onReply = if (own) ({ replyTo(item) }) else null,
+                reactions = if (own) reactionsFor(item) else null)
         }
+        timeline.onReply = ::replyTo
+        timeline.onReactionClick = ::showReaction
+        timeline.onQuoteClick = { entryKey -> entryRows[entryKey]?.let { timeline.revealRow(it, flash = true) } }
         timeline.onCopyCode = { MessageActionsPopup.copyCode(activity, it) }
         timeline.onReplyPreviewClick = { entryKey, targetMessageId ->
             // In the Router Chat a reply's quote is its thread's anchor: it opens the thread. Elsewhere it scrolls to it.
@@ -926,10 +1071,8 @@ class LiveChatScreen(
         timeline.questionHost = questions
         timeline.requestHost = requests
         timeline.onSuggestion = ::sendSuggestion
-        timeline.onOpenDynamicUi = { target ->
-            composer.dismiss()
-            surf.comma.android.dynamicui.DynamicUiSheet.open(activity, target, ::fillDraft)
-        }
+        timeline.widgets = surf.comma.android.dynamicui.DynamicUiCards.of(activity, beforeOpen = composer::dismiss,
+            propose = ::fillDraft, reply = ::replyTo)
         timeline.onOpenMedia = ::openMedia
         timeline.imageGroupHost = imageGroups
         // Touching the conversation puts the keyboard and the attachment panel away; a question card's field keeps it.
@@ -947,7 +1090,19 @@ class LiveChatScreen(
     private fun bindComposer() {
         uploadBinding = draft.bindComposer(owner.lifecycleScope, composer::showAttachments)
         sendFlow.bind()
+        composer.onReplyCancelled = {
+            repository.state.value.conversationId?.let(replies::remove)
+            showReply()
+        }
         composer.onAttachmentsAdded = draft::add
+        // A Task keeps the model it started with.
+        if (!embedded) composer.onChooseModel = {
+            repository.workspaceScope(owner.lifecycleScope)?.let {
+                surf.comma.android.settings.desktop.ModelSheet(activity, it) {
+                    surf.comma.android.settings.SettingsActivity.startModels(activity)
+                }.show()
+            }
+        }
         composer.onAttachmentRemoved = draft::remove
         composer.onAttachmentRetry = draft::retry
         composer.onQuestionImagesPicked = questionImages::add

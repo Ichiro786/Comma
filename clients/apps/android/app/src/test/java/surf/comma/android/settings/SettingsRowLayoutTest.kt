@@ -85,4 +85,14 @@ class SettingsRowLayoutTest {
         assertEquals("one line, at the row's height", activity.dp(50), row.height)
         listOf(row.title, row.value).forEach(::assertWhole)
     }
+
+    @Test fun aLongValueGivesWayBeforeATitleBreaksInsideAWord() {
+        val row = laidOut(SettingsRow(activity, R.drawable.ic_settings_workspace, "Workspace")
+            .value("The personal workspace of somebody with a long name", chevron = true))
+        assertEquals("the title keeps one line", 1, row.title.lineCount)
+        assertWhole(row.title)
+        assertEquals(activity.dp(50), row.height)
+        assertTrue("the value still has room to be read", row.value.width >= activity.dp(80))
+        assertTrue("the value starts after the title ends", (row.title.parent as View).rectIn(row)[2] <= row.value.rectIn(row)[0])
+    }
 }

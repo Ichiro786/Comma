@@ -36,7 +36,7 @@ internal class MessageTextSelection(
     private val brand = cell.context.getColor(R.color.token_bg_brand_solid)
     private val highlight = Paint().apply {
         val tint = if (geometry.item.drawBubble && geometry.item.message.role == ChatRole.USER)
-            PlatformBubble.colors(geometry.item.message.platformSource, false)?.text
+            PlatformBubble.colors(geometry.item.message.platformSource, false)?.let { it.text ?: android.graphics.Color.WHITE }
                 ?: ChatPalette.from(cell.context).userText
         else brand
         color = ColorUtils.setAlphaComponent(tint, 64)

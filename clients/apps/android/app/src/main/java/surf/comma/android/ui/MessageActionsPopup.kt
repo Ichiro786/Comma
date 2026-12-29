@@ -1,21 +1,20 @@
 package surf.comma.android.ui
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Outline
+import android.graphics.PointF
 import android.graphics.RectF
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
-import android.view.ViewOutlineProvider
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.content.getSystemService
 import surf.comma.android.R
+import surf.comma.android.ui.widget.Notice
 import surf.comma.android.chat.render.MessageContent
 import surf.comma.android.chat.render.SelectableText
 import surf.comma.android.chat.render.CopyTarget
@@ -23,20 +22,30 @@ import surf.comma.android.chat.render.MessageCopy
 import surf.comma.android.chat.render.PreparedChatMessage
 import surf.comma.android.chat.render.ChatMessageCell
 import surf.comma.android.ui.theme.UiSansTypeface
-import surf.comma.android.ui.widget.GlassMenuLayer
+import surf.comma.android.ui.kit.pressedFill
+import surf.comma.android.ui.theme.SurfaceTick
+import surf.comma.android.ui.widget.MenuSurface
 
 /** Copy actions and text selection on the existing message bubble. */
 object MessageActionsPopup {
     private const val CARD_PADDING_DP = 6
-    private const val CARD_ELEVATION_DP = 12
     private const val EDGE_DP = 12
+    private const val FINGER_GAP_DP = 14
 
     /**
      * [fullBlocks] keeps Select all copying the whole message when a reference card splits its rows.
+     * [onReply] answers the message; null where it cannot be answered. [reactions] puts the reactions over the actions.
      */
-    fun show(anchor: View, item: PreparedChatMessage, fullBlocks: List<MessageContent> = item.contents) {
+    fun show(
+        anchor: View,
+        item: PreparedChatMessage,
+        fullBlocks: List<MessageContent> = item.contents,
+        onReply: (() -> Unit)? = null,
+        reactions: ReactionChoice? = null,
+    ) {
         val context = anchor.context
-        val entries = entriesFor(item, fullBlocks)
+        val reply = if (onReply != null) listOf(Entry(R.string.action_reply, "", Kind.REPLY)) else emptyList()
+        val entries = reply + entriesFor(item, fullBlocks) + passOnEntries(item, fullBlocks)
         if (entries.isEmpty()) return
 
         val density = context.resources.displayMetrics.density
@@ -45,6 +54,9 @@ object MessageActionsPopup {
             setPadding(0, (CARD_PADDING_DP * density).toInt(), 0, (CARD_PADDING_DP * density).toInt())
         }
         var dismiss: () -> Unit = {}
+        reactions?.let { choice ->
+            card.addView(ReactionRow(context, choice, anchor) { dismiss() })
+        }
         entries.forEach { entry ->
             card.addView(
                 TextView(context).apply {
@@ -60,75 +72,85 @@ object MessageActionsPopup {
                         (14 * density).toInt(),
                     )
                     isClickable = true
+                    pressedFill(R.color.token_surface_ink)
                     setOnClickListener {
                         dismiss()
-                        if (entry.selects) anchor.post {
-                            if (anchor.isAttachedToWindow) (anchor as? ChatMessageCell)?.selectText(entry.blocks)
-                        } else copy(context, entry.label(context), entry.text)
+                        when (entry.kind) {
+                            Kind.COPY -> copy(context, entry.label(context), entry.text)
+                            Kind.SELECT -> anchor.post {
+                                if (anchor.isAttachedToWindow) (anchor as? ChatMessageCell)?.selectText(entry.blocks)
+                            }
+                            Kind.REPLY -> onReply?.invoke()
+                            Kind.SHARE -> share(context, entry.text)
+                            Kind.READ_ALOUD ->
+                                if (ReadAloud.reading == entry.text) ReadAloud.stop() else ReadAloud.start(context, entry.text)
+                        }
                     }
                 },
             )
         }
-        val radius = context.resources.getDimension(R.dimen.radius_5xl)
-        val layer = glassLayer(anchor, card, (20 * density).toInt(), radius)
-        if (layer != null) {
-            dismiss = layer.dismiss
-            return
-        }
-        val popup = PopupWindow(
-            card,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            true,
-        ).apply {
-            // The same floating card as the composer's attach menu: on the white page it needs
-            // its hairline and shadow to read as a card. The window draws both, so the shadow
-            // is not clipped to the content.
-            setBackgroundDrawable(GradientDrawable().apply {
-                val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                    Configuration.UI_MODE_NIGHT_YES
-                setColor(context.getColor(if (night) R.color.token_bg_tertiary else R.color.token_bg_primary))
-                cornerRadius = radius
-                setStroke(1, context.getColor(R.color.token_border_primary)) // DESIGN §4: one physical pixel
-            })
-            elevation = CARD_ELEVATION_DP * density
-        }
-        dismiss = popup::dismiss
-        popup.showAsDropDown(anchor, (20 * density).toInt(), -(anchor.height / 2))
+        val place = placeFor(anchor, card)
+        val surface = MenuSurface(anchor, card, place)
+        dismiss = surface::dismiss
+        val press = pressedAt(anchor)
+        surface.open(press.x, press.y)
+        SurfaceTick.HOLD.on(anchor)
     }
 
-    private class Shown(val dismiss: () -> Unit)
+    private fun pressedAt(anchor: View): PointF {
+        val location = IntArray(2).also(anchor::getLocationInWindow)
+        val press = (anchor as? ChatMessageCell)?.pressPoint ?: PointF(anchor.width / 2f, anchor.height / 2f)
+        return PointF(location[0] + press.x, location[1] + press.y)
+    }
 
-    /** Shows [card] on the experimental glass where the drop-down would put it; null when it cannot be there. */
-    private fun glassLayer(anchor: View, card: LinearLayout, offsetX: Int, radius: Float): Shown? {
+    /** What the emoji panel opens for: [cell]'s bubble in the window, and the control it grows [from]. */
+    internal fun emojiAnchor(cell: View, from: View, words: CharSequence): EmojiAnchor {
+        val at = IntArray(2).also(cell::getLocationInWindow)
+        val bubble = RectF()
+        if ((cell as? ChatMessageCell)?.flightBounds(bubble) != true) bubble.set(0f, 0f, cell.width.toFloat(), cell.height.toFloat())
+        bubble.offset(at[0].toFloat(), at[1].toFloat())
+        // The control may be in a menu's window of its own, so it is found on the screen.
+        val screen = IntArray(2).also(cell::getLocationOnScreen)
+        val control = IntArray(2).also(from::getLocationOnScreen)
+        control[0] += at[0] - screen[0]
+        control[1] += at[1] - screen[1]
+        return EmojiAnchor(RectF(control[0].toFloat(), control[1].toFloat(), (control[0] + from.width).toFloat(),
+            (control[1] + from.height).toFloat()), bubble, words)
+    }
+
+    /** Where [card] goes in the window: under the finger that held the message, or over it when there is no room. */
+    private fun placeFor(anchor: View, card: View): RectF {
+        val density = card.resources.displayMetrics.density
         val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         card.measure(spec, spec)
-        val location = IntArray(2).also(anchor::getLocationInWindow)
+        val finger = pressedAt(anchor)
+        val fingerX = finger.x.toInt()
+        val fingerY = finger.y.toInt()
         val root = anchor.rootView
-        val edge = (EDGE_DP * card.resources.displayMetrics.density).toInt()
-        val x = (location[0] + offsetX).coerceIn(edge, maxOf(edge, root.width - card.measuredWidth - edge))
-        val y = (location[1] + anchor.height / 2).coerceIn(edge, maxOf(edge, root.height - card.measuredHeight - edge))
-        val bounds = RectF(x.toFloat(), y.toFloat(), (x + card.measuredWidth).toFloat(), (y + card.measuredHeight).toFloat())
-        val layer = GlassMenuLayer.over(anchor, bounds) ?: return null
-        card.background = layer.backdrop(bounds, radius)
-        card.elevation = CARD_ELEVATION_DP * card.resources.displayMetrics.density
-        card.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, radius)
-        }
-        card.clipToOutline = true
-        card.isClickable = true
-        layer.show(card, x, y)
-        return Shown(layer::dismiss)
+        val edge = (EDGE_DP * density).toInt()
+        val gap = (FINGER_GAP_DP * density).toInt()
+        // The bars at the top and the bottom are not the menu's.
+        val bars = root.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
+        val top = edge + (bars?.top ?: 0)
+        val bottom = root.height - edge - (bars?.bottom ?: 0)
+        val below = fingerY + gap
+        val y = if (below + card.measuredHeight <= bottom) below else fingerY - gap - card.measuredHeight
+        val left = (fingerX - card.measuredWidth / 3).coerceIn(edge, maxOf(edge, root.width - card.measuredWidth - edge)).toFloat()
+        val upper = y.coerceIn(top, maxOf(top, bottom - card.measuredHeight)).toFloat()
+        return RectF(left, upper, left + card.measuredWidth, upper + card.measuredHeight)
     }
 
-    /** [selects] starts selection in the current bubble instead of copying immediately. */
+    internal enum class Kind { COPY, SELECT, REPLY, SHARE, READ_ALOUD }
+
+    /** [Kind.SELECT] starts selection in the current bubble instead of copying immediately. */
     internal data class Entry(
         val labelRes: Int,
         val text: String,
-        val selects: Boolean = false,
+        val kind: Kind = Kind.COPY,
         /** The whole logical message for Select all. */
         val blocks: List<MessageContent> = emptyList(),
     ) {
+        val selects: Boolean get() = kind == Kind.SELECT
         fun label(context: Context): String = context.getString(labelRes)
     }
 
@@ -142,7 +164,25 @@ object MessageActionsPopup {
         val blocks = fullBlocks.ifEmpty { item.contents }
         val select = SelectableText.build(blocks).toString().trim()
         return if (copies.isEmpty() || select.isEmpty()) copies
-            else copies + Entry(R.string.action_select_text, select, selects = true, blocks = blocks)
+            else copies + Entry(R.string.action_select_text, select, Kind.SELECT, blocks)
+    }
+
+    /** What takes the message's words elsewhere, after the copy actions. */
+    internal fun passOnEntries(item: PreparedChatMessage, fullBlocks: List<MessageContent>): List<Entry> {
+        val words = SelectableText.build(fullBlocks.ifEmpty { item.contents }).toString().trim()
+        if (words.isEmpty()) return emptyList()
+        return buildList {
+            add(Entry(R.string.action_share, words, Kind.SHARE))
+            add(Entry(if (ReadAloud.reading == words) R.string.action_stop_reading else R.string.action_read_aloud,
+                words, Kind.READ_ALOUD))
+        }
+    }
+
+    private fun share(context: Context, text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        context.startActivity(Intent.createChooser(send, null).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
     }
 
     /** Text from a message, such as a selection. Same clipboard label as the menu's entry. */
@@ -162,7 +202,7 @@ object MessageActionsPopup {
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
         // Android 13+ 系统自己会弹复制提示，再来一个 Toast 是重复的。
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-            Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT).show()
+            Notice.show(context, R.string.copied)
         }
     }
 }

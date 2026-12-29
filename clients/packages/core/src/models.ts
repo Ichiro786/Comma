@@ -31,6 +31,7 @@ import {
   discoveredModelsSchema,
   modelCatalogSchema,
   modelProfileSchema,
+  modelTestSchema,
   profilePageSchema,
   quotaResetSchema,
   replyStyleSchema,
@@ -154,6 +155,46 @@ const empty = (): Raw => ({
   agents: null,
   error: false,
 });
+
+const isText = (value: unknown, max: number): value is string =>
+  typeof value === "string" && value !== "" && value.length <= max;
+
+/** A Custom endpoint's own settings, as a profile command carries them. */
+function endpointOptions(raw: unknown): {
+  models?: string[];
+  headers?: Record<string, string>;
+  idempotency_key?: boolean;
+} {
+  const { models, headers } = (raw ?? {}) as { models?: unknown; headers?: unknown };
+  const idempotent = params.boolean(raw, "idempotency_key");
+  if (
+    models !== undefined &&
+    !(
+      Array.isArray(models) &&
+      models.length <= 500 &&
+      models.every((id) => isText(id, 200))
+    )
+  )
+    throw CoreError.invalid("models is a list of model ids");
+  const entries =
+    typeof headers === "object" && headers !== null && !Array.isArray(headers)
+      ? Object.entries(headers)
+      : undefined;
+  if (
+    headers !== undefined &&
+    !(
+      entries &&
+      entries.length <= 10 &&
+      entries.every(([, value]) => isText(value, 1024))
+    )
+  )
+    throw CoreError.invalid("headers is at most 10 named values");
+  return {
+    ...(Array.isArray(models) && models.length ? { models: models as string[] } : {}),
+    ...(entries?.length ? { headers: headers as Record<string, string> } : {}),
+    ...(idempotent ? { idempotency_key: true } : {}),
+  };
+}
 
 /** A name's host, for a Custom endpoint's profile. */
 const endpointHost = (url: string) => {
@@ -352,16 +393,24 @@ export class Models {
           const useCredits = params.boolean(p, "use_credits");
           const name = params.optional(p, "name", 200)?.trim();
           const apiKey = params.optional(p, "api_key")?.trim();
-          if (disabled === undefined && useCredits === undefined && !name && !apiKey)
+          const idempotent = params.boolean(p, "idempotency_key");
+          if (
+            disabled === undefined &&
+            useCredits === undefined &&
+            idempotent === undefined &&
+            !name &&
+            !apiKey
+          )
             throw CoreError.invalid("nothing to change");
           return this.#save(workspace, profile, false, () => ({
             ...(disabled !== undefined ? { disabled } : {}),
             ...(useCredits !== undefined ? { use_credits: useCredits } : {}),
             ...(name ? { name } : {}),
             ...(apiKey ? { api_key: apiKey } : {}),
+            ...(idempotent !== undefined ? { idempotency_key: idempotent } : {}),
           })).pipe(
             Effect.tap(() =>
-              disabled !== undefined || apiKey
+              disabled !== undefined || apiKey || idempotent !== undefined
                 ? this.#reloadLent(workspace)
                 : Effect.void
             )
@@ -477,7 +526,9 @@ export class Models {
             protocol !== "responses"
           )
             throw CoreError.invalid("protocol is unknown");
-          const discover = params.boolean(p, "discover") === true;
+          const endpoint = endpointOptions(p);
+          // Named models are served as given; the endpoint is not asked for its list.
+          const discover = params.boolean(p, "discover") === true && !endpoint.models;
           if (discover && (!baseUrl || !protocol))
             throw CoreError.invalid(
               "base_url and protocol are required to list models"
@@ -489,7 +540,28 @@ export class Models {
             baseUrl,
             protocol,
             discover,
+            ...endpoint,
           }).pipe(Effect.tap(() => this.#reloadLent(workspace)));
+        },
+      },
+      "models.testProfile": {
+        // Not `doing`: its params carry a secret.
+        run: (p) => {
+          const workspace = params.string(p, "workspace");
+          const { models: _models, ...endpoint } = endpointOptions(p);
+          const apiKey = params.optional(p, "api_key")?.trim();
+          return this.#send(
+            "POST",
+            route`/v1/comma/workspaces/${workspace}/model-test`,
+            modelTestSchema,
+            {
+              base_url: params.string(p, "base_url", 2048).trim(),
+              protocol: params.string(p, "protocol", 64),
+              model: params.string(p, "model", 200).trim(),
+              ...(apiKey ? { api_key: apiKey } : {}),
+              ...endpoint,
+            }
+          );
         },
       },
       "models.setAgentModel": {
@@ -561,15 +633,13 @@ export class Models {
             ...(version ? { version } : {}),
           }).pipe(
             Effect.tap((attempt) =>
-              Effect.sync(() => {
-                if (this.#signIns.size >= MAX_SIGN_INS)
-                  this.#signIns.delete(this.#signIns.keys().next().value!);
-                this.#signIns.set(attempt.id, {
+              Effect.sync(() =>
+                this.#rememberSignIn(attempt.id, {
                   workspace,
                   expiresAt: Date.parse(attempt.expires_at),
                   interval: attempt.interval ?? 5,
-                });
-              })
+                })
+              )
             ),
             Effect.map((attempt): SubscriptionSignIn => attempt)
           );
@@ -580,6 +650,18 @@ export class Models {
         run: (p) => {
           const workspace = params.string(p, "workspace");
           const attempt = params.string(p, "attempt");
+          const expires = params.optional(p, "expires_at");
+          if (expires && !this.#signIns.has(attempt)) {
+            const expiresAt = Date.parse(expires);
+            if (Number.isNaN(expiresAt))
+              throw CoreError.invalid("expires_at is not a time");
+            const interval = Number((p as { interval?: unknown }).interval ?? 5);
+            this.#rememberSignIn(attempt, {
+              workspace,
+              expiresAt,
+              interval: interval >= 5 ? interval : 5,
+            });
+          }
           return this.#waitSignIn(workspace, attempt);
         },
       },
@@ -990,11 +1072,14 @@ export class Models {
       baseUrl: string | undefined;
       protocol: string | undefined;
       discover: boolean;
+      models?: string[] | undefined;
+      headers?: Record<string, string> | undefined;
+      idempotency_key?: boolean | undefined;
     }
   ): Effect.Effect<ModelProfile, CoreError> {
     return Effect.gen({ self: this }, function* () {
       // An endpoint outside the catalog lists its models first; the profile serves those ids.
-      let listed: string[] | undefined;
+      let listed: string[] | undefined = input.models;
       if (input.discover) {
         const found = yield* this.#send(
           "POST",
@@ -1004,6 +1089,8 @@ export class Models {
             base_url: input.baseUrl,
             protocol: input.protocol,
             ...(input.apiKey ? { api_key: input.apiKey } : {}),
+            ...(input.headers ? { headers: input.headers } : {}),
+            ...(input.idempotency_key ? { idempotency_key: true } : {}),
           }
         );
         listed = listedIds(found.data);
@@ -1024,6 +1111,8 @@ export class Models {
           ...(input.baseUrl ? { base_url: input.baseUrl } : {}),
           ...(input.protocol ? { protocol: input.protocol } : {}),
           ...(listed ? { models: listed } : {}),
+          ...(input.headers ? { headers: input.headers } : {}),
+          ...(input.idempotency_key ? { idempotency_key: true } : {}),
         }
       )) as ModelProfile;
       this.#each(workspace, (s) => {
@@ -1259,6 +1348,12 @@ export class Models {
       }
       return null;
     });
+  }
+
+  #rememberSignIn(id: string, signIn: SignIn): void {
+    if (this.#signIns.size >= MAX_SIGN_INS)
+      this.#signIns.delete(this.#signIns.keys().next().value!);
+    this.#signIns.set(id, signIn);
   }
 
   /** Asks about a device-code sign-in at the interval the server says, until it is done or expires. */

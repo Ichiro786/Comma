@@ -3,11 +3,17 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The system's unlock prompt before a sensitive approval. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- The microphone for voice calls, requested before each new call, and for dictating a message. -->
     <!-- An Agent's location request; asked when the person first shares from its card, then answered while the app is open. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
+    <!-- The app's own photo picker; the system picker, which needs none of these, is the fallback. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Communication mode, audio focus and call output selection. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -22,6 +28,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- Read aloud uses the device's speech engine. -->
+    <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
     <application android:name=".CommaApplication" android:allowBackup="false" android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round" android:label="@string/app_name"
         android:supportsRtl="true" android:theme="@style/Theme.Chat"
@@ -30,6 +40,22 @@
             android:authorities="${applicationId}.androidx-startup" tools:node="merge">
             <meta-data android:name="androidx.work.WorkManagerInitializer" tools:node="remove" />
         </provider>
+        <activity android:name=".entry.ShareActivity" android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <service android:name=".entry.ComposeTileService" android:exported="true"
+            android:icon="@drawable/ic_cue_mark" android:label="@string/shortcut_compose"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <activity android:name=".MainActivity" android:exported="true"
             android:windowSoftInputMode="adjustNothing">
             <intent-filter>
@@ -80,6 +106,8 @@
         <activity android:name=".tasks.pages.TaskDetailActivity" android:exported="false"
             android:theme="@style/Theme.Chat.Tasks" />
         <activity android:name=".settings.SettingsActivity" android:exported="false"
+            android:windowSoftInputMode="adjustNothing" android:theme="@style/Theme.Comma.Settings" />
+        <activity android:name=".server.ServerActivity" android:exported="false"
             android:windowSoftInputMode="adjustNothing" android:theme="@style/Theme.Comma.Settings" />
         <service android:name=".notify.ReplyReceiverService" android:exported="false"
             android:foregroundServiceType="dataSync" />

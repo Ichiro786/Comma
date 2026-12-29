@@ -32,4 +32,11 @@
     <string name="dynamic_ui_copy_part_failed">This part couldn’t be shown</string>
     <string name="dynamic_ui_copy_diff_removed">Removed</string>
     <string name="dynamic_ui_copy_diff_added">Added</string>
+    <string name="widget_less">Less %1$s</string>
+    <string name="widget_more">More %1$s</string>
+    <string name="widget_expanded">Open</string>
+    <string name="widget_collapsed">Closed</string>
+    <string name="widget_part_newer">This part needs a newer version of Comma.</string>
+    <string name="widget_show_all">Show all</string>
+    <string name="widget_show_less">Show less</string>
 </resources>

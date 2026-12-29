@@ -25,6 +25,10 @@ internal data class Plugin(
     val skills: List<String>,
     val credentialFormat: String? = null,
     val stations: Boolean = false,
+    /** The server has no app or service this plugin connects through, so it cannot be connected. */
+    val setupMissing: Boolean = false,
+    /** What the server lacks for it: "oauth_app" or "composio"; null from a server that does not say. */
+    val setupNeeds: String? = null,
 ) {
     val working get() = activity in setOf("installing", "verifying", "reauthorizing", "uninstalling")
     val authorizing get() = activity == "authorizing"
@@ -63,6 +67,8 @@ internal data class Plugin(
                 skills = json.objects("skills").mapNotNull { it.string("name") },
                 credentialFormat = setup?.string("format"),
                 stations = json.optBoolean("stations"),
+                setupMissing = json.string("serverSetup") == "missing",
+                setupNeeds = json.string("serverSetupNeeds"),
             )
         }
     }

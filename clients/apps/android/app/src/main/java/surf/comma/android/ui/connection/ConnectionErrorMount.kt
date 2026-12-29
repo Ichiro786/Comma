@@ -59,7 +59,7 @@ internal fun mountConnectionError(
             }
             ConnectionRetryTarget.CONVERSATION -> repository.reconnect()
         }
-    })
+    }, cause = surf.comma.android.auth.AuthGraph::failure)
     page.onRetry = controller::retry
     page.onSwitchAccount = onOpenAccount
     root.addView(page, FrameLayout.LayoutParams(-1, -1))

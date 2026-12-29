@@ -147,6 +147,10 @@ data class ChatMessage(
     val replyPreviewTargetKey: String? = null,
     /** Canonical message id of the reply preview's target, for loading and revealing off-page targets. */
     val replyPreviewTargetMessageId: String? = null,
+    /** Whether the quoted message is the account's own; the pill then stands over a person's reply, not a thread's. */
+    val replyPreviewQuotes: Boolean = false,
+    /** The person's reaction to this row's message, an emoji drawn over the bubble's foot. */
+    val reaction: String? = null,
 ) {
     /** All image attachments rendered in this row, whether single or grouped. */
     val imageGroup: List<ChatAttachment>

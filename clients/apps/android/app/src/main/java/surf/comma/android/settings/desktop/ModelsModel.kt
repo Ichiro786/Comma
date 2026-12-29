@@ -55,6 +55,27 @@ internal class ModelsModel(val scope: WorkspaceScope) {
     val routerSelection get() = ModelSelection.parse(router?.optJSONObject("selection"))
     val moreProfiles get() = value?.optBoolean("moreProfiles") == true
 
+    /** The server has no model for this choice: a model account has to be added. */
+    fun missing(task: Boolean): Boolean =
+        if (task) value?.optJSONObject("agents")?.optJSONObject("task_model")?.string("unavailable") != null
+        else router?.string("unavailable") != null
+
+    /** What stands for the choice that names no model. */
+    fun defaultName(task: Boolean) = if (missing(task)) R.string.ds_models_none else R.string.ds_models_default
+
+    /** Where a sign-in under way is kept; the page that lists the accounts sets it. */
+    var signIns: PendingSignIns? = null
+
+    fun selection(task: Boolean) = if (task) taskSelection else routerSelection
+
+    /** The account chosen for the chat or for new Tasks that cannot serve now, and the one to offer instead. */
+    fun fallback(task: Boolean): Pair<JSONObject, JSONObject>? {
+        val chosen = selection(task)
+        val from = profiles.firstOrNull { it.string("id") == chosen.profile } ?: return null
+        val serving = models.firstOrNull { it.id == chosen.model }?.serving.orEmpty()
+        return ModelAccounts.fallback(chosen, serving, profiles)?.let { from to it }
+    }
+
     fun follow(): Job = scope.work.launch {
         scope.core.subscribe(json("topic" to "models", "prefer" to scope.workspaceId)) { it }.collect { update ->
             if (!scope.current) return@collect

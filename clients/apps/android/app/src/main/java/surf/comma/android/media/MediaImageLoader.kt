@@ -5,6 +5,7 @@ import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import surf.comma.android.R
+import surf.comma.android.server.Servers
 import surf.comma.android.ui.Background
 import android.widget.ImageView
 import androidx.annotation.MainThread
@@ -238,7 +239,7 @@ class MediaImageLoader private constructor(
             authorizedHttp: AuthorizedHttp,
             files: MediaFileStore,
             parentScope: CoroutineScope,
-            directory: File = File(context.cacheDir, "message-images"),
+            directory: File = File(Servers.cache(context), "message-images"),
             memoryBytes: Long = 32L * 1024 * 1024,
         ): MediaImageLoader = withContext(Background.files) {
             require(memoryBytes > 0)

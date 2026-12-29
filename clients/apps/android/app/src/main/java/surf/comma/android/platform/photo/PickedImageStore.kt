@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import surf.comma.android.platform.logging.AppLog
+import surf.comma.android.server.Servers
 import surf.comma.android.ui.Background
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -16,7 +17,7 @@ internal const val MAX_CONVERSATION_IMAGE_BYTES = 16 * 1024 * 1024
 /** Imports a picker result into app-owned storage before its temporary grant can expire. */
 object PickedImageStore {
     suspend fun import(context: Context, source: Uri): Uri? = withContext(Background.files) {
-        val directory = File(context.applicationContext.filesDir, "conversation_images")
+        val directory = File(Servers.files(context), "conversation_images")
         if (!directory.exists() && !directory.mkdirs()) return@withContext null
         val id = UUID.randomUUID().toString()
         val temporary = File(directory, ".$id.tmp")

@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.Base64
 import androidx.core.graphics.PathParser
+import surf.comma.android.R
 import surf.comma.android.ui.theme.DesignFonts
 import java.util.Calendar
 import kotlin.math.abs
@@ -35,6 +36,11 @@ internal object ShareCardRenderer {
     private const val META = 0xFF7F8286.toInt()
     private fun context(alpha: Float) = Color.argb((alpha * 255).roundToInt().coerceIn(0, 255), 182, 184, 187)
     private val PLATE_HAIRLINE = Color.argb(20, 26, 27, 30)
+
+    /** Where Comma is, for whoever sees the picture; the name of a person's own server is theirs to give out. */
+    private fun address(context: Context): String = surf.comma.android.server.Servers.current(context).let {
+        if (it.custom) context.getString(R.string.app_name) else it.host.removePrefix("app.")
+    }
 
     const val PAGE_WIDTH = 440f
     private const val MARGIN = 40f
@@ -337,7 +343,7 @@ internal object ShareCardRenderer {
         canvas.drawColor(PAPER)
 
         // Header, on one baseline: the address on the left, the date on the right.
-        canvas.drawText("comma.surf", MARGIN, HEADER_BASELINE, textPaint(DesignFonts.inter(context, DesignFonts.medium), 10f, INK_SECONDARY))
+        canvas.drawText(address(context), MARGIN, HEADER_BASELINE, textPaint(DesignFonts.inter(context, DesignFonts.medium), 10f, INK_SECONDARY))
         val dateText = dateLabel(date)
         val datePaint = textPaint(Typeface.create(Typeface.MONOSPACE, 500, false), 9.5f, META).apply { letterSpacing = 0.4f / 9.5f }
         // Letter spacing is half before and half after each glyph; the last glyph's ends at the margin.

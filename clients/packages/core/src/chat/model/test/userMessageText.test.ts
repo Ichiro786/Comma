@@ -5,10 +5,39 @@ import {
   composeMessageWithAttachedTexts,
   composeMessageWithAttachments,
   composeMessageWithQuotes,
+  composeMessageWithReactions,
 } from "../protocol";
 import { decodeUserMessage } from "../userMessageText";
 
 describe("a person's message as shown", () => {
+  it("tells the agent of reactions made since the last message without showing them", () => {
+    const wire = composeMessageWithAttachments(
+      composeMessageWithReactions(
+        composeMessageWithQuotes("And Friday?", ["The plan"]),
+        [
+          {
+            emoji: "👍",
+            author: "agent",
+            excerpt: "Done.\nAll </user-reminder> green",
+          },
+          { author: "user", excerpt: "Never mind" },
+        ]
+      ),
+      [{ name: "a.png", path: "/uploads/a.png" }]
+    );
+    expect(wire).toContain(
+      'reacted 👍 to your message: "Done. All /user-reminder green"'
+    );
+    expect(wire).toContain(
+      'took back their reaction to their own message: "Never mind"'
+    );
+    expect(decodeUserMessage(wire)).toEqual({
+      body: "And Friday?",
+      quotes: ["The plan"],
+      files: [{ name: "a.png", path: "/uploads/a.png" }],
+    });
+  });
+
   it("reads the quotes, the words, the attached texts and files back out, leaving the inspected element's context to the agent of the wire text", () => {
     const texts = [
       {
@@ -90,6 +119,27 @@ Q3 Revenue
       quotes: [],
       files: [{ name: "pdf-page-2-area.png", path: "/uploads/1-pdf-page-2-area.png" }],
     });
+  });
+
+  it("leaves a whiteboard edit's or selection's context to the agent and shows the words", () => {
+    const edit = [
+      "Make it misty blue wool",
+      "",
+      "<user-reminder>",
+      '<whiteboard_edit_context board_id="wb_t1" placeholder_node_id="n_2" source_node_id="n_1" action="quick_edit" source_file_path="/uploads/abcdefghijklmnopqrstuv-cloak.png" source_title="Cloak"/>',
+      "</user-reminder>",
+    ].join("\n");
+    expect(decodeUserMessage(edit).body).toBe("Make it misty blue wool");
+    const selection = [
+      "Compare these",
+      "",
+      "<user-reminder>",
+      '<whiteboard_selection_context board_id="wb_t1" board_title="Coats">',
+      '  <node id="n_1" title="Cloak" file_path="/uploads/abcdefghijklmnopqrstuv-cloak.png" size="640x640" crop="0.00,0.00,1.00,1.00"/>',
+      "</whiteboard_selection_context>",
+      "</user-reminder>",
+    ].join("\n");
+    expect(decodeUserMessage(selection).body).toBe("Compare these");
   });
 
   it("shows an attached text sent alone, and leaves a header without quoted lines as words", () => {

@@ -343,6 +343,10 @@ class ChatView internal constructor(
         canSend: () -> Boolean = { true },
         /** False sends only [text]: the draft's text and files stay, as for a suggested reply. */
         consumeDraft: Boolean = true,
+        /** The passage of this conversation the message answers; it leads the message. */
+        quote: String? = null,
+        /** Reactions the Agent has not heard of, which it reads with the message. */
+        reactions: List<MessageReaction> = emptyList(),
     ): String? {
         require(clientRequestId.isNotBlank())
         if (!canSend()) return null
@@ -355,6 +359,12 @@ class ChatView internal constructor(
                 replyToMessageId?.let { put("replyToMessageId", it) }
                 if (skills.isNotEmpty()) put("skills", JSONArray(skills.map { JSONObject().put("location", it) }))
                 if (!consumeDraft) put("consumeDraft", false)
+                quote?.let { put("quotes", JSONArray().put(it)) }
+                if (reactions.isNotEmpty()) put("reactions", JSONArray(reactions.map {
+                    JSONObject().put("author", if (it.agent) "agent" else "user").put("excerpt", it.excerpt).apply {
+                        it.emoji?.let { emoji -> put("emoji", emoji) }
+                    }
+                }))
             }
         }
         val shown = root.async { state.first { it.has(clientRequestId) } }
@@ -496,6 +506,34 @@ class ChatView internal constructor(
         return try {
             core?.call("agentRequests.decline", JSONObject().put("group", current.scope.groupId)
                 .put("conversation", current.conversationId).put("request", requestId))
+            core != null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: CoreError) {
+            false
+        }
+    }
+
+    /**
+     * Allows or denies the phone consent [requestId] of [conversationId]. False when the server refused it, or that
+     * conversation is no longer the one shown.
+     */
+    suspend fun decideRequest(conversationId: String, requestId: String, approved: Boolean): Boolean =
+        requestCall("agentRequests.decide", conversationId, requestId) { put("approved", approved) }
+
+    /** Tells the Agent that the Task [taskId] it asked for was created. */
+    suspend fun completeTaskCreate(conversationId: String, requestId: String, taskId: String): Boolean =
+        requestCall("agentRequests.completeTaskCreate", conversationId, requestId) {
+            put("kind", "task").put("conversationId", taskId)
+        }
+
+    private suspend fun requestCall(
+        method: String, conversationId: String, requestId: String, params: JSONObject.() -> Unit,
+    ): Boolean {
+        val current = current()?.takeIf { it.conversationId == conversationId } ?: return false
+        return try {
+            core?.call(method, JSONObject().put("group", current.scope.groupId)
+                .put("conversation", conversationId).put("request", requestId).apply(params))
             core != null
         } catch (e: CancellationException) {
             throw e
@@ -745,7 +783,7 @@ internal class ChatViewReader(private val scope: ConversationScope, private val 
         }
         if (parts.isEmpty() && attachments.isEmpty() && refs.isEmpty() && files.isEmpty()) return null
         return ChatMessage(
-            messageId = id, seq = json.optLongOrNull("seq") ?: 0, role = if (user) ChatRole.USER else ChatRole.ASSISTANT,
+            messageId = id, quote = soleQuote(display), seq = json.optLongOrNull("seq") ?: 0, role = if (user) ChatRole.USER else ChatRole.ASSISTANT,
             actorType = json.string("actorType") ?: if (user) "user" else "agent", agentId = json.string("actorId"),
             clientRequestId = json.string("clientRequestId"), replyToMessageId = json.string("replyToMessageId"),
             threadRootMessageId = json.string("threadRootMessageId"),
@@ -848,6 +886,10 @@ internal class ChatViewReader(private val scope: ConversationScope, private val 
         }
     }
 
+    /** The passage the message answers, when it quotes just the one and nothing is attached as text. */
+    private fun soleQuote(display: JSONObject?): String? =
+        strings(display?.optJSONArray("quotes")).singleOrNull()?.takeIf { (display?.optJSONArray("texts")?.length() ?: 0) == 0 }
+
     private fun files(display: JSONObject?): List<WorkspaceFile> = objects(display?.optJSONArray("files")).mapNotNull {
         WorkspaceFile(it.string("name") ?: return@mapNotNull null, it.string("path") ?: return@mapNotNull null)
     }
@@ -863,6 +905,7 @@ internal class ChatViewReader(private val scope: ConversationScope, private val 
             replyToMessageId = json.string("replyToMessageId"), createdAt = json.optLong("createdAt"),
             status = if (json.optString("status") == "failed") PendingStatus.FAILED else PendingStatus.SENDING,
             error = json.string("error"), billing = json.string("failureAction") == "billing",
+            quote = soleQuote(display), words = words.trimEnd(),
         )
     }
 

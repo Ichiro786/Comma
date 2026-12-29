@@ -2846,6 +2846,9 @@ defmodule SalixAgent.Round do
   defp retryable_llm_error?({:error, reason}, retries_done),
     do: retryable_llm_error?(reason, retries_done)
 
+  # A request its provider charges again is never sent again (`SalixLlm.Http`).
+  defp retryable_llm_error?(%{"no_retry" => true}, _retries_done), do: false
+
   defp retryable_llm_error?(%{"reason" => "invalid_tool_arguments"}, retries_done),
     do: retries_done < @llm_invalid_tool_arguments_max_retries
 

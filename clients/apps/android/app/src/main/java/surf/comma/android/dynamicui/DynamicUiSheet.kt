@@ -120,7 +120,7 @@ class DynamicUiSheet private constructor(
             shownLink = state.link
             linkDialog?.dismiss()
             linkDialog = state.link?.let { link ->
-                LinkDialog(activity, link, open = { model.takeLink(link)?.let(::open) }, close = { model.dismissLink(link) })
+                LinkDialog(activity, link, open = { model.takeLink(link)?.let { openLink(activity, it) } }, close = { model.dismissLink(link) })
                     .also { it.show() }
             }
         }
@@ -147,14 +147,6 @@ class DynamicUiSheet private constructor(
             is DynamicUiFrame.Event -> model.receive(frame.event)
             is DynamicUiFrame.Failed -> model.fail(frame.reason.ifEmpty { null })
             DynamicUiFrame.Started, DynamicUiFrame.Connected -> Unit
-        }
-    }
-
-    private fun open(url: String) {
-        if (!DynamicUiEvent.isOpenableLink(url)) return
-        try {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
-        } catch (_: ActivityNotFoundException) {
         }
     }
 
@@ -186,21 +178,6 @@ class DynamicUiSheet private constructor(
         scope.cancel()
     }
 
-    private class LinkDialog(activity: Activity, link: String, private val open: () -> Unit, private val close: () -> Unit) :
-        SettingsDialog(activity) {
-        init {
-            card.addView(title(activity.getString(R.string.dynamic_ui_open_link_title)))
-            card.addView(message(link).apply {
-                maxLines = 6
-                ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = activity.dp(8) })
-            card.addView(buttons(activity.getString(R.string.dynamic_ui_open_link), destructive = false) { open() },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = activity.dp(20) })
-        }
-
-        override fun onClosing() = close()
-    }
-
     companion object {
         /** Opens [target] over [activity] in the current account and Workspace; nothing without them. */
         fun open(activity: ComponentActivity, target: DynamicUiTarget, fillDraft: (String) -> Unit) {
@@ -212,8 +189,33 @@ class DynamicUiSheet private constructor(
             val scope = CoroutineScope(SupervisorJob(activity.lifecycleScope.coroutineContext[Job]) +
                 kotlinx.coroutines.Dispatchers.Main.immediate)
             val model = DynamicUiModel(core, target, workspace.groupId,
-                DynamicUiModel.stateKey(BuildConfig.BACKEND_BASE_URL, account, workspace.id, target.id), current, scope)
+                DynamicUiModel.stateKey(surf.comma.android.server.Servers.current(activity).api, account, workspace.id, target.id), current, scope)
             DynamicUiSheet(activity, model, scope, fillDraft).show()
         }
+    }
+}
+
+/** Asks before a widget's link leaves the app: the whole address is shown, not the words the widget gave it. */
+internal class LinkDialog(activity: Activity, link: String, private val open: () -> Unit, private val close: () -> Unit = {}) :
+    SettingsDialog(activity) {
+    init {
+        card.addView(title(activity.getString(R.string.dynamic_ui_open_link_title)))
+        card.addView(message(link).apply {
+            maxLines = 6
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = activity.dp(8) })
+        card.addView(buttons(activity.getString(R.string.dynamic_ui_open_link), destructive = false) { open() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = activity.dp(20) })
+    }
+
+    override fun onClosing() = close()
+}
+
+/** Opens a widget's link in the browser; one that is no plain web address goes nowhere. */
+internal fun openLink(activity: Activity, url: String) {
+    if (!DynamicUiEvent.isOpenableLink(url)) return
+    try {
+        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+    } catch (_: ActivityNotFoundException) {
     }
 }

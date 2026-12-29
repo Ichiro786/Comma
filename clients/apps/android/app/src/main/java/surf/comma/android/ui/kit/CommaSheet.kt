@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
@@ -16,9 +17,11 @@ import surf.comma.android.tasks.ui.TaskSheetLayout
 import surf.comma.android.tasks.ui.TaskTheme
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.SurfaceSpec
+import surf.comma.android.ui.widget.solidSurface
 
 /**
- * A sheet presented the iOS app's way: on the opaque sheet surface (`card_primary`) with rounded top corners,
+ * A sheet on the shared surface (docs/DESIGN.md §9.1): the page's glass, or the solid surface, with rounded top corners,
  * the grabber whenever it can be resized, the cross at the leading edge and the title centred a step quieter
  * than a page's. It rises over a dim from the bottom edge to [Detent.MEDIUM] or [Detent.LARGE]; a medium sheet
  * drags up to full height, and any sheet drags down, or closes on the dim, the cross or back.
@@ -36,19 +39,12 @@ open class CommaSheet(
 ) {
     enum class Detent(val fraction: Float) { MEDIUM(0.56f), LARGE(1f) }
 
+    private val radius = activity.dpf(SurfaceSpec.SHEET_RADIUS_DP)
     private val host = activity.findViewById<ViewGroup>(android.R.id.content)
     private val sheetLayout = TaskSheetLayout(activity, TaskTheme(activity), detent.fraction)
     private val body = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        val radius = activity.dpf(RADIUS_DP)
-        background = rounded(activity.getColor(R.color.token_card_primary), 0f).apply {
-            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-        }
-        clipToOutline = true
-        outlineProvider = object : android.view.ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: android.graphics.Outline) =
-                outline.setRoundRect(0, 0, view.width, view.height + radius.toInt(), radius)
-        }
+        solidSurface(radius, bottomCorners = false)
     }
     private val grabber = View(activity).apply {
         background = rounded(activity.getColor(R.color.token_border_primary), activity.dpf(2.5f))
@@ -68,6 +64,8 @@ open class CommaSheet(
     val trailing = FrameLayout(activity)
     private val contentFrame = FrameLayout(activity)
     private val back = object : OnBackPressedCallback(true) {
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) = sheetLayout.backProgressed(backEvent.progress, backEvent.swipeEdge)
+        override fun handleOnBackCancelled() = sheetLayout.backCancelled()
         override fun handleOnBackPressed() = dismiss()
     }
 
@@ -99,6 +97,7 @@ open class CommaSheet(
         body.addView(contentFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         sheetLayout.setSheet(body, headerHeight + activity.dp(12))
         sheetLayout.onClosed = ::removed
+        sheetLayout.glaze(radius) { body.background = null }
         // The content keeps clear of the keyboard and the navigation bar.
         ViewCompat.setOnApplyWindowInsetsListener(contentFrame) { view, insets ->
             val bottom = maxOf(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom,
@@ -142,7 +141,6 @@ open class CommaSheet(
     }
 
     private companion object {
-        const val RADIUS_DP = 28f
         const val HEADER_DP = 52
     }
 }

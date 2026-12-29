@@ -3298,6 +3298,9 @@ defmodule CommaWeb.PluginConnections do
 
   defp connection_to_authorize(workspace, %{"setup" => setup} = definition)
        when is_map(setup) do
+    %{"setup" => setup} =
+      definition = usable_definition(definition, workspace["salix_tenant_id"])
+
     composio = Enum.filter(setup["connections"] || [], &(&1["kind"] == "composio"))
 
     if composio == [] do
@@ -3413,6 +3416,48 @@ defmodule CommaWeb.PluginConnections do
   defp start_authorization(_workspace, _connection, _bindings, _opts),
     do: {:error, {:bad_request, "this plugin connection is not available in Comma yet"}}
 
+  @doc """
+  What a plugin needs of the server that it does not have. It needs something
+  when every way to connect it is Composio or an OAuth app and neither is set
+  up: `"oauth_app"` when an app of its own would do, else `"composio"`.
+  Otherwise nil.
+  """
+  def server_setup_needs(workspace, definition) do
+    tenant = workspace["salix_tenant_id"]
+    connections = List.wrap(get_in(definition, ["setup", "connections"]))
+    kinds = Enum.map(connections, & &1["kind"])
+
+    if connections != [] and
+         Enum.all?(kinds, &(&1 in ["composio", "managed_oauth"])) and
+         not Enum.any?(connections, &match?({:ok, _}, app_of(tenant, &1))) and
+         not ("composio" in kinds and Salix.Composio.configured?(tenant)) do
+      if "managed_oauth" in kinds, do: "oauth_app", else: "composio"
+    end
+  end
+
+  defp app_of(tenant, %{"kind" => "managed_oauth", "provider" => provider}),
+    do: OAuthApps.get(tenant, provider)
+
+  defp app_of(_tenant, _connection), do: :none
+
+  # Composio connects a plugin where the server has it. Without it (a
+  # self-hosted server), a plugin that also has its own OAuth app connects with
+  # that one.
+  defp usable_definition(definition, tenant) do
+    connections = List.wrap(get_in(definition, ["setup", "connections"]))
+    kinds = Enum.map(connections, & &1["kind"])
+
+    if "composio" in kinds and "managed_oauth" in kinds and
+         not Salix.Composio.configured?(tenant),
+       do:
+         put_in(
+           definition,
+           ["setup", "connections"],
+           Enum.reject(connections, &(&1["kind"] == "composio"))
+         ),
+       else: definition
+  end
+
   defp preferred_connection(%{"setup" => setup}) when is_map(setup) do
     connections = setup["connections"] || []
     referenced_ids = referenced_oauth_connection_ids(setup)
@@ -3500,6 +3545,8 @@ defmodule CommaWeb.PluginConnections do
          tenant_id,
          group_id
        ) do
+    definition = usable_definition(definition, tenant_id)
+
     {connection, configuration} =
       case preferred_connection(definition, group_id) do
         {:ok, %{"kind" => "composio"} = preferred} ->

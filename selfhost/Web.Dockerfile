@@ -28,7 +28,6 @@ COPY package.json ./
 RUN corepack enable && corepack prepare --activate
 COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY patches ./patches
-COPY website/package.json website/package.json
 COPY observability/grafana/package.json observability/grafana/package.json
 COPY systems/station/package.json systems/station/package.json
 COPY --from=web-sources /manifests/clients ./clients

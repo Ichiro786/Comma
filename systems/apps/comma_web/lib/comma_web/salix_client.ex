@@ -365,7 +365,7 @@ defmodule CommaWeb.SalixClient do
   def get_workspace_agent_models(workspace) when is_map(workspace) do
     observe_salix(:salix_boundary, fn ->
       with {:ok, resolved_workspace} <- resolve_workspace_scope(workspace),
-           {:ok, router} <- workspace_agent_model(resolved_workspace, "router"),
+           {:ok, router} <- router_agent_model(resolved_workspace),
            {:ok, worker} <- task_agent_model(resolved_workspace),
            {:ok, task_model} <- TaskModel.get(resolved_workspace["default_group_id"]),
            {:ok, task_place} <- TaskPlace.get(resolved_workspace["default_group_id"]),
@@ -377,9 +377,8 @@ defmodule CommaWeb.SalixClient do
            "workspace_id" => resolved_workspace["id"],
            "agents" => %{"router" => router, "worker" => worker},
            # The model a Task runs when it names none (`SalixAgent.TaskModel`).
-           "task_model" => %{
-             "selection" => task_selection(task_model || get_in(policy, ["default_task_model"]))
-           },
+           "task_model" =>
+             task_model_projection(task_model || get_in(policy, ["default_task_model"])),
            # Where a Task runs when it names no place (`SalixAgent.TaskPlace`):
            # inside Salix unless a member chose a sandbox, the Cloud VM or a
            # station. `sandboxes` says whether this deployment has Task
@@ -602,6 +601,15 @@ defmodule CommaWeb.SalixClient do
 
   defp task_selection(_platform_or_none), do: %{"kind" => "builtin"}
 
+  # A Task model that follows the platform says when there is none to follow.
+  defp task_model_projection(choice) do
+    selection = task_selection(choice)
+
+    if selection["kind"] == "builtin" and not SalixAgent.PlatformModels.configured?("worker"),
+      do: %{"selection" => selection, "unavailable" => "workspace_agent_model_unavailable"},
+      else: %{"selection" => selection}
+  end
+
   defp assign_agent_choice(agent, choice, tenant_id) do
     if agent["model"] == choice,
       do: {:ok, agent},
@@ -686,8 +694,12 @@ defmodule CommaWeb.SalixClient do
   end
 
   defp chosen_worker_model(agent) do
-    with {:ok, model, source} <- AgentModel.resolve_public(agent),
-         do: {:ok, public_workspace_agent_model(agent, model, source)}
+    case AgentModel.resolve_public(agent) do
+      {:ok, model, source} -> {:ok, public_workspace_agent_model(agent, model, source)}
+      # Set back to its default where there is none.
+      {:error, :platform_model_unconfigured} -> {:ok, unavailable_agent_model(agent)}
+      error -> error
+    end
   end
 
   defp runtime_settings_model(agent, settings) do
@@ -779,11 +791,65 @@ defmodule CommaWeb.SalixClient do
 
   # The Group's Task agent, which shipped apps show as the "worker"; nil
   # before the Group has one.
+  @doc """
+  Without an instance model a Workspace has no model until a member adds a
+  Profile. A Profile that names its models (a Custom endpoint) then serves the
+  Router and new Tasks with the first of them, so adding it is enough. A Router
+  or a default Task model that already runs stays as it is.
+  """
+  def adopt_model_profile(workspace, %{"id" => id, "models" => [model | _]})
+      when is_binary(model) do
+    choice = %{"kind" => "catalog", "model" => model, "profile_id" => id, "allow_paid" => true}
+
+    with {:ok, scope} <- resolve_workspace_scope(workspace) do
+      if match?(
+           {:error, :workspace_agent_model_unavailable},
+           workspace_agent_model(scope, "router")
+         ),
+         do: update_workspace_agent_model(workspace, "router", choice)
+
+      if not SalixAgent.PlatformModels.configured?("worker") and
+           TaskModel.get(scope["default_group_id"]) == {:ok, nil},
+         do: put_task_model(workspace, choice)
+
+      :ok
+    end
+  end
+
+  def adopt_model_profile(_workspace, _profile), do: :ok
+
   defp task_agent_model(workspace) do
     case workspace_agent_model(workspace, "worker") do
       {:error, :workspace_agent_model_unavailable} -> {:ok, nil}
       result -> result
     end
+  end
+
+  # The Router's model, or the Router with no model and why: a member without
+  # one still opens Settings and adds their own (there is no instance model on
+  # a self-hosted installation without a model key).
+  defp router_agent_model(workspace) do
+    case workspace_agent_model(workspace, "router") do
+      {:error, :workspace_agent_model_unavailable} = unavailable ->
+        case workspace_agent(workspace, "router") do
+          {:ok, agent} -> {:ok, unavailable_agent_model(agent)}
+          _ -> unavailable
+        end
+
+      result ->
+        result
+    end
+  end
+
+  defp unavailable_agent_model(agent) do
+    %{
+      "agent_id" => agent["agent_id"],
+      "name" => agent["name"] || agent["agent_id"],
+      "role" => agent["role"],
+      "model" => nil,
+      "unavailable" => "workspace_agent_model_unavailable"
+    }
+    |> put_reply_style(agent)
   end
 
   defp workspace_agent_model(workspace, role) do
@@ -3717,6 +3783,54 @@ defmodule CommaWeb.SalixClient do
       when is_map(workspace) and is_binary(path) and is_binary(body) do
     with {:ok, workspace} <- resolve_workspace_scope(workspace) do
       SalixAgent.Workspace.write(workspace["router_agent_id"], path, body)
+    end
+  end
+
+  @impl true
+  def write_agent_file_conditional(workspace, path, body, opts)
+      when is_map(workspace) and is_binary(path) and is_binary(body) and is_list(opts) do
+    if_match = Keyword.get(opts, :if_match)
+    entrypoint = Keyword.get(opts, :entrypoint, "whiteboard")
+    actor_type = Keyword.get(opts, :actor_type, "user")
+    unique_key = Base.url_encode64(SystemsRuntime.Proc.random_bytes(16), padding: false)
+    write_opts = [idempotency_key: unique_key, entrypoint: entrypoint, actor_type: actor_type]
+
+    with {:ok, %{"router_agent_id" => agent_id}} when is_binary(agent_id) and agent_id != "" <-
+           resolve_workspace_scope(workspace) do
+      case if_match do
+        "none" ->
+          case SalixAgent.Workspace.write(
+                 agent_id,
+                 path,
+                 body,
+                 Keyword.put(write_opts, :if_none_match, true)
+               ) do
+            {:error, :destination_exists} -> {:error, :conflict}
+            other -> other
+          end
+
+        "*" ->
+          SalixAgent.Workspace.write(agent_id, path, body, write_opts)
+
+        expected_hash when is_binary(expected_hash) and expected_hash != "" ->
+          case SalixAgent.Workspace.replace_if_hash(
+                 agent_id,
+                 path,
+                 body,
+                 expected_hash,
+                 write_opts
+               ) do
+            {:error, :hash_mismatch} -> {:error, :conflict}
+            {:error, :not_found} -> {:error, :conflict}
+            other -> other
+          end
+
+        _other ->
+          {:error, :precondition_required}
+      end
+    else
+      {:ok, _scope_without_router} -> {:error, :router_not_configured}
+      {:error, _reason} = error -> error
     end
   end
 

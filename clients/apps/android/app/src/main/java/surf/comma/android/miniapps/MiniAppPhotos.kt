@@ -11,6 +11,13 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import surf.comma.android.R
 import surf.comma.android.core.CoreError
 import surf.comma.android.scroll.widget.ScrollContainer
@@ -19,6 +26,7 @@ import surf.comma.android.settings.color
 import surf.comma.android.settings.dp
 import surf.comma.android.settings.filledButton
 import surf.comma.android.settings.text
+import surf.comma.android.ui.Background
 import surf.comma.android.ui.theme.DesignTypography.Level
 import java.io.ByteArrayOutputStream
 
@@ -49,6 +57,13 @@ internal object MiniAppPhotoEncoding {
         if (bytes.isEmpty() || bytes.size > MiniAppPhotoRequest.MAX_PHOTO_BYTES) throw CoreError("quota_exceeded", "The photo is too large.")
         return MiniAppPhoto(bytes, png)
     }
+
+    /** [data] as a small picture at least [side] on its short side: the strip never needs the 2048 px one. */
+    fun preview(data: ByteArray, side: Int): Bitmap? = runCatching {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data))) { decoder, info, _ ->
+            decoder.setTargetSampleSize((minOf(info.size.width, info.size.height) / side).coerceAtLeast(1))
+        }
+    }.getOrNull()
 }
 
 /**
@@ -64,6 +79,7 @@ internal class MiniAppPhotoDialog(
     private val cancel: () -> Unit,
 ) : SettingsDialog(activity) {
     private var photos: List<MiniAppPhoto> = emptyList()
+    private val decoding = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var shared = false
     private val failure = activity.text(Level.SMALL, R.color.token_text_error_primary).apply { isVisible = false }
     private val strip = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -105,13 +121,16 @@ internal class MiniAppPhotoDialog(
 
     fun showPhotos(picked: List<MiniAppPhoto>) {
         photos = picked
+        decoding.coroutineContext.cancelChildren()
         strip.removeAllViews()
         picked.forEach { photo ->
             strip.addView(ImageView(activity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 clipToOutline = true
                 background = surf.comma.android.settings.roundRect(activity.color(R.color.token_bg_tertiary), activity.dp(12).toFloat())
-                setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(photo.data, 0, photo.data.size))
+                decoding.launch {
+                    setImageBitmap(withContext(Background.compute) { MiniAppPhotoEncoding.preview(photo.data, activity.dp(96)) })
+                }
             }, LinearLayout.LayoutParams(activity.dp(96), activity.dp(96)).apply { marginEnd = activity.dp(8) })
         }
         stripScroll.isVisible = picked.isNotEmpty()
@@ -125,6 +144,7 @@ internal class MiniAppPhotoDialog(
     }
 
     override fun onClosing() {
+        decoding.cancel()
         if (!shared) cancel()
     }
 }

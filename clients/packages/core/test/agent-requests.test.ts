@@ -96,10 +96,16 @@ describe("An Agent's requests in a conversation", () => {
     const stream = t.host.api.open(`${BASE}/events`)!;
 
     stream.named("snapshot", {
-      data: [github("pending"), { id: "cap-x", type: "camera", status: "pending" }],
+      data: [
+        github("pending"),
+        // A type added after this build, and a known type it cannot read: neither vanishes.
+        { id: "cap-x", type: "purchase", status: "pending", expires_at: 2_000 },
+        { id: "cap-y", type: "plugin_install", status: "completed" },
+        // No id and type: there is no request to show.
+        { status: "pending" },
+      ],
     });
     await t.time.pass(100);
-    // A kind the app draws no card for is left out.
     expect(requests()).toMatchObject({
       loading: false,
       error: false,
@@ -113,6 +119,19 @@ describe("An Agent's requests in a conversation", () => {
             provider: "github",
             authorizationUrl: "https://github.com/login/oauth/authorize?state=s",
           },
+        },
+        {
+          id: "cap-x",
+          type: "unknown",
+          requestType: "purchase",
+          status: "pending",
+          expiresAt: 2_000_000,
+        },
+        {
+          id: "cap-y",
+          type: "unknown",
+          requestType: "plugin_install",
+          status: "completed",
         },
       ],
     });
@@ -130,14 +149,12 @@ describe("An Agent's requests in a conversation", () => {
       })
     );
     await t.time.pass(100);
-    expect(requests()?.requests).toMatchObject([
-      {
-        id: "cap-1",
-        status: "completed",
-        outcome: "connected",
-        oauth: { account: "octocat" },
-      },
-    ]);
+    expect(requests()?.requests[0]).toMatchObject({
+      id: "cap-1",
+      status: "completed",
+      outcome: "connected",
+      oauth: { account: "octocat" },
+    });
     expect(requests()?.requests[0]).not.toHaveProperty("oauth.authorizationUrl");
 
     // A second request, which the person declines; the answer replaces it at once.

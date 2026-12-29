@@ -954,6 +954,35 @@ defmodule SalixAgent.StandingMemoryTest do
       end
     end
 
+    test "an Agent with no model ends the pass instead of retrying",
+         %{agent_id: agent_id, group_id: group_id, tenant_id: tenant_id} do
+      install_metering(CaptureMetering)
+
+      UsageTupleLLM.set_reply(
+        {:error,
+         %{
+           "no_model" => true,
+           "error_class" => "billing_unavailable",
+           "reason" => "model_unavailable",
+           "retryable" => false
+         }}
+      )
+
+      persist_owner_message!(agent_id, @session_id, @billing_context)
+
+      assert {:ok, :ineligible} =
+               Consolidator.consolidate(agent_id, @session_id,
+                 tenant_id: tenant_id,
+                 group_id: group_id,
+                 router_conversation_id: @router_conv_id
+               )
+
+      assert {:ok, %{cursors: cursors}} =
+               CondensedWorkspaces.get_standing_memory(group_id, agent_id)
+
+      refute Map.has_key?(cursors, @session_id)
+    end
+
     test "a billing denial ends the pass without advancing the cursor",
          %{agent_id: agent_id, group_id: group_id, tenant_id: tenant_id} do
       install_metering(DenyMetering)

@@ -12,9 +12,9 @@ import androidx.annotation.RequiresPermission
 import java.util.concurrent.atomic.AtomicBoolean
 import surf.comma.android.platform.logging.AppLog
 
-/** One microphone per owner. Call start/close on IO; VoiceSession alone controls mute/pacing. */
+/** One microphone per owner. Call start/close on IO; the call's engine alone controls mute/pacing. */
 class CallRecorder(
-    private val session: VoiceSession,
+    private val session: CallEngine,
     private val onFailure: () -> Unit,
 ) : AutoCloseable {
     private val recording = AtomicBoolean(false)

@@ -66,6 +66,8 @@ import kotlin.concurrent.thread
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class ChatDraftTest {
+    @get:org.junit.Rule val solid = surf.comma.android.ui.widget.SolidSurfaces()
+
     @get:Rule val folder = TemporaryFolder()
     private val sessions = MemorySessions()
     private val session = TestSessionCore(sessions)

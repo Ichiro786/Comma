@@ -56,6 +56,8 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [35], qualifiers = "en-w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PeopleShellTest {
+    @get:org.junit.Rule val solid = surf.comma.android.ui.widget.SolidSurfaces()
+
     private val now = 1_800_000_000L
     private val maya = JSONObject().put("id", "maya").put("name", "Maya Chen").put("email", "maya@example.com")
 

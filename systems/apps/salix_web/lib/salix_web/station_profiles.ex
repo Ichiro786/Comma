@@ -371,6 +371,9 @@ defmodule SalixWeb.StationProfiles do
     |> Map.reject(fn {_, v} -> is_nil(v) end)
   end
 
+  # A station retries on its own, so it is not given a key that forbids it.
+  defp key(_tenant, %{"idempotency_key" => true}), do: nil
+
   defp key(tenant, %{"credential" => "api_key"} = account) do
     case SubscriptionStore.open(tenant, account["id"], account["credentials"]) do
       {:ok, %{"api_key" => key}} when is_binary(key) and key != "" -> key

@@ -23,11 +23,14 @@ export type ChatAttentionCardKind =
   | "plugin"
   | "task_create"
   | "browser"
+  | "unknown"
   | "labels";
 
 export type ChatAttentionCard = {
   /** Short verb on the focus strip CTA (e.g. "Answer", "Fill in", "Review"). */
   actionLabel: string;
+  /** True when this card can be silently dismissed directly from the dock (questions with `skipBehavior: "dismiss"`). */
+  dismissible?: boolean | undefined;
   /** Unix ms when the card expires, or null if it has no deadline. */
   expiresAt: number | null;
   id: string;
@@ -38,6 +41,8 @@ export type ChatAttentionCard = {
   messageId: string | undefined;
   /** Sort rank: lower shows first in the focus strip and popover. */
   priority: number;
+  /** Question message id to answer when dismissing a question card directly from the dock. */
+  questionMessageId?: string | undefined;
   title: string;
   /** Fallback turn key when revealing. */
   turnKey: string | undefined;
@@ -102,6 +107,12 @@ function classifyRequest(
         actionLabel: messages.chat_dock_action_review(),
         kind: "task_create",
         kindLabel: messages.chat_dock_card_task_create(),
+      };
+    case "unknown":
+      return {
+        actionLabel: messages.chat_dock_action_review(),
+        kind: "unknown",
+        kindLabel: messages.chat_dock_card_unknown(),
       };
     case "browser_control":
       return {
@@ -187,6 +198,7 @@ export function useChatAttentionCards({
         }
         collected.push({
           actionLabel: copy.chat_dock_action_answer(),
+          ...(question.skipBehavior === "dismiss" ? { dismissible: true } : {}),
           expiresAt: null,
           id: `question:${question.messageId}`,
           inFoldedThread: false,
@@ -195,6 +207,7 @@ export function useChatAttentionCards({
           messageId: message.messageId,
           order: order++,
           priority: 2,
+          questionMessageId: question.messageId,
           title: question.prompt,
           turnKey: turnKeyByMessageId.get(message.messageId),
         });
@@ -339,12 +352,14 @@ export function useChatAttentionCards({
       if (
         before &&
         before.actionLabel === card.actionLabel &&
+        before.dismissible === card.dismissible &&
         before.expiresAt === card.expiresAt &&
         before.inFoldedThread === card.inFoldedThread &&
         before.kind === card.kind &&
         before.kindLabel === card.kindLabel &&
         before.messageId === card.messageId &&
         before.priority === card.priority &&
+        before.questionMessageId === card.questionMessageId &&
         before.title === card.title &&
         before.turnKey === card.turnKey
       ) {

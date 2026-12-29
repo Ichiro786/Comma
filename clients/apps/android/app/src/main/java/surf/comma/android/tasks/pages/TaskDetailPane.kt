@@ -131,6 +131,7 @@ internal class TaskDetailPane(
         scrollToLatest.bindTo(timeline)
         view.onRetry = ::claim
         timeline.onLongPressMessage = MessageActionsPopup::show
+        timeline.widgets = surf.comma.android.dynamicui.DynamicUiCards.of(activity, propose = null)
         timeline.onCopyCode = { MessageActionsPopup.copyCode(activity, it) }
         timeline.onReplyPreviewClick = { entryKey, targetMessageId ->
             val resolvedKey = entryKey ?: messageEntries[targetMessageId]

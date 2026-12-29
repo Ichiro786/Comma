@@ -222,8 +222,29 @@ defmodule Salix.Control.OAuthApps do
     end
   end
 
-  @doc "The deployment default credentials for `provider` (complete pairs only)."
+  @doc """
+  The deployment default credentials for `provider` (complete pairs only): the
+  one an operator saved, else the one in the deployment's configuration file.
+  """
   def get_default(provider) do
+    case saved_default(provider) do
+      {:error, :not_configured} -> configured_default(provider)
+      result -> result
+    end
+  end
+
+  defp configured_default(provider) do
+    with %{} = app <- configured_apps()[to_string(provider)],
+         {:ok, credentials} <- complete_credentials(app) do
+      {:ok, Map.put(credentials, "token_endpoint_auth_method", remote_mcp_token_auth_method(nil))}
+    else
+      _ -> {:error, :not_configured}
+    end
+  end
+
+  defp configured_apps, do: SystemsRuntime.get_env(:salix_web, :default_oauth_apps, %{})
+
+  defp saved_default(provider) do
     case OAuthProviderApps.get(default_scope(), provider) do
       {:ok, rec} ->
         case complete_credentials(rec) do
@@ -500,9 +521,20 @@ defmodule Salix.Control.OAuthApps do
     _exception -> {:error, :unavailable}
   end
 
+  # What `get_default/1` answers, by provider.
   defp default_records do
-    OAuthProviderApps.list_by_scope(default_scope())
-    |> Map.new(&{&1["provider"], &1})
+    saved =
+      OAuthProviderApps.list_by_scope(default_scope())
+      |> Map.new(&{&1["provider"], &1})
+
+    configured =
+      Map.new(configured_apps(), fn {provider, app} ->
+        {provider, Map.put(app, "provider", provider)}
+      end)
+
+    Map.merge(configured, saved, fn _provider, file, operator ->
+      if complete?(operator), do: operator, else: file
+    end)
   end
 
   # The tenant-facing view: the tenant record's own fields (never the

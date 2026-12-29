@@ -215,6 +215,8 @@ fun mapConversation(
     writers: MessageWriters = MessageWriters(),
     /** How the Router Chat shows its threads; null for every other conversation, which never folds. */
     threads: ThreadPresentation? = null,
+    /** The account's reactions, by message id. */
+    reactions: Map<String, String> = emptyMap(),
     resolveMedia: (ChatAttachment) -> ChatAttachment = { it },
 ): LiveTimeline {
     val builder = RowBuilder(state.groupId?.takeIf(String::isNotBlank), state.conversationId.orEmpty(), tasks, resolveMedia, writers, state.workerSessions) { question ->
@@ -230,17 +232,27 @@ fun mapConversation(
     }
     // A reply streaming into any folded thread, its root in this window or scrolled out of it, is no reply here.
     val threadReplying = folded && streamingInto != null
+    val quotes = QuoteSources { collapseReplyQuote(entryText(it, tasks, labels), Int.MAX_VALUE) }
+    fun quoted(quote: String?): ReplyPreviewRef? = quote?.let(quotes::find)?.let {
+        ReplyPreviewRef(collapseReplyQuote(quote).ifEmpty { labels.replyAttachment }, it.key, it.message.messageId, quotes = true)
+    }
     for (entry in state.timeline) {
         when (entry) {
             is TimelineEntry.Message -> {
-                builder.message(entry.key, entry.message, labels, replyPreviews[entry.key])
+                val quoted = quoted(entry.message.quote).takeIf { entry.message.parts.size > 1 }
+                builder.message(entry.key, (if (quoted != null) withoutQuote(entry) else entry).message, labels,
+                    quoted ?: replyPreviews[entry.key], reactions[entry.message.messageId])
+                quotes.add(entry)
                 placed.byEntry[entry.key]?.let(builder::requests)
                 if (folded) {
                     val streaming = streamingInto == entry.message.messageId
                     ThreadBarPayload.of(entry.message, streaming, threads!!)?.let { builder.threadBar(entry.key, entry.message, it) }
                 }
             }
-            is TimelineEntry.Pending -> builder.pending(entry.key, entry.pending, labels)
+            is TimelineEntry.Pending -> {
+                val quoted = quoted(entry.pending.quote).takeIf { entry.pending.words.isNotBlank() }
+                builder.pending(entry.key, if (quoted != null) entry.pending.copy(text = entry.pending.words) else entry.pending, labels, quoted)
+            }
             is TimelineEntry.Gap -> builder.gap(entry.key, labels.historyGap)
             // Never a row: the text is incomplete until its canonical message replaces it.
             is TimelineEntry.Draft -> Unit
@@ -374,21 +386,30 @@ private class RowBuilder(
     /** Task conversation IDs already announced earlier in this chat. */
     private val seenTaskIds = HashSet<String>()
 
-    fun message(key: String, message: LiveMessage, labels: LiveLabels, replyPreview: ReplyPreviewRef? = null) {
+    fun message(key: String, message: LiveMessage, labels: LiveLabels, replyPreview: ReplyPreviewRef? = null, reaction: String? = null) {
         val start = rows.size
         messageEntries[message.messageId] = key
         messageRows(key, message, labels)
         if (rows.size > start) {
             entryRows[key] = rows[start].id
-            if (replyPreview != null && rows[start].cardKind == null) {
-                rows[start] = rows[start].copy(
-                    replyPreviewText = replyPreview.text,
-                    replyPreviewTargetKey = replyPreview.targetKey,
-                    replyPreviewTargetMessageId = replyPreview.targetMessageId,
-                )
+            if (replyPreview != null) showPreview(start, replyPreview)
+            if (reaction != null) {
+                // At the foot of the message's words; a message of cards alone has nowhere for it.
+                val last = (rows.lastIndex downTo start).firstOrNull { rows[it].cardKind == null }
+                if (last != null) rows[last] = rows[last].copy(reaction = reaction)
             }
         }
         for (index in start until rows.size) rowEntries[rows[index].id] = key
+    }
+
+    private fun showPreview(row: Int, preview: ReplyPreviewRef) {
+        if (rows[row].cardKind != null) return
+        rows[row] = rows[row].copy(
+            replyPreviewText = preview.text,
+            replyPreviewTargetKey = preview.targetKey,
+            replyPreviewTargetMessageId = preview.targetMessageId,
+            replyPreviewQuotes = preview.quotes,
+        )
     }
 
     private fun messageRows(key: String, message: LiveMessage, labels: LiveLabels) {
@@ -629,7 +650,7 @@ private class RowBuilder(
             task.status, task.unavailable, task.suffix + suffix)))
     }
 
-    fun pending(key: String, pending: PendingMessage, labels: LiveLabels) {
+    fun pending(key: String, pending: PendingMessage, labels: LiveLabels, quoted: ReplyPreviewRef? = null) {
         turn = key
         val failed = pending.status == PendingStatus.FAILED
         // Same key as the confirmed message's first text part, so the row survives confirmation.
@@ -639,6 +660,7 @@ private class RowBuilder(
                 PendingStatus.FAILED -> MessageStatus.FAILED
             }, requestId = pending.clientRequestId, retryable = failed)
             rowEntries[id] = key
+            quoted?.let { showPreview(rows.lastIndex, it) }
             if (failed) retryTargets[id] = pending.clientRequestId
         }
         mediaRows(workspaceAttachments(key, pending.workspaceFiles), ChatRole.USER, pending.createdAt, pending)
@@ -775,6 +797,8 @@ private data class ReplyPreviewRef(
     val text: String,
     val targetKey: String?,
     val targetMessageId: String,
+    /** The person quoted the message, rather than its thread standing apart from the reply. */
+    val quotes: Boolean = false,
 )
 
 /**

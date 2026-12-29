@@ -40,6 +40,14 @@ export const PDF_REGION_CONTEXT_PATTERN =
 export const DOCUMENT_SELECTION_CONTEXT_PATTERN =
   /\s*<user-reminder>\s*<document_selection_context>[\s\S]*?<\/document_selection_context>\s*<\/user-reminder>\s*$/u;
 
+/** Whiteboard items a person asked about or had edited in their Task: their place on the board is for the model. */
+export const WHITEBOARD_CONTEXT_PATTERN =
+  /(?:\s*<user-reminder>\s*<whiteboard_(?:edit|selection)_context\b[\s\S]*?<\/user-reminder>)+\s*$/u;
+
+/** Reactions made since the person's last message (`composeMessageWithReactions`): background for the model. */
+export const MESSAGE_REACTIONS_CONTEXT_PATTERN =
+  /\s*<user-reminder>\s*<message_reactions_context>[\s\S]*?<\/message_reactions_context>\s*<\/user-reminder>\s*$/u;
+
 const COMMAND_PATTERN = /^\s*<salix-command>([^<]{0,256})<\/salix-command>\s*$/u;
 
 /**
@@ -48,7 +56,12 @@ const COMMAND_PATTERN = /^\s*<salix-command>([^<]{0,256})<\/salix-command>\s*$/u
  * attached texts leading the body.
  */
 export function decodeUserMessage(text: string): UserMessageDisplay {
-  const attached = parseAttachmentsBlock(text);
+  // The files are listed after everything, so reactions sent with files stand between the words and the list.
+  const listed = parseAttachmentsBlock(text);
+  const attached = {
+    ...listed,
+    body: listed.body.replace(MESSAGE_REACTIONS_CONTEXT_PATTERN, ""),
+  };
   // An inspected element, a PDF area or a document's passage is context for the agent; the chat shows its screenshot instead.
   const quoted = parseQuotedTextBlock(
     (BROWSER_ELEMENT_INSPECTION_CONTEXT_PATTERN.test(attached.body)
@@ -57,6 +70,7 @@ export function decodeUserMessage(text: string): UserMessageDisplay {
     )
       // A document's passages come before an element's block, so they are the end once that is off.
       .replace(DOCUMENT_SELECTION_CONTEXT_PATTERN, "")
+      .replace(WHITEBOARD_CONTEXT_PATTERN, "")
       .trimEnd()
   );
   const texts = parseAttachedTextBlocks(quoted.body);

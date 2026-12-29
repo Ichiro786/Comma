@@ -88,6 +88,13 @@ internal class PluginsPage(ctx: SettingsContext, tabRoot: Boolean = false) : Wor
             orientation = LinearLayout.VERTICAL
             addView(activity.text(Level.REGULAR, R.color.token_text_primary).apply { text = plugin.name })
             addView(activity.text(Level.SMALL, R.color.token_text_tertiary).apply { text = plugin.summary; maxLines = 2 })
+            if (plugin.setupMissing && !plugin.installed) addView(activity.text(Level.SMALL, R.color.token_text_quaternary).apply {
+                text = activity.getString(when (plugin.setupNeeds) {
+                    "oauth_app" -> R.string.ds_plugins_needs_oauth_app
+                    "composio" -> R.string.ds_plugins_needs_composio
+                    else -> R.string.ds_plugins_not_set_up
+                })
+            })
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = activity.dp(8) })
         addView(ImageView(activity).apply {
             setImageResource(R.drawable.ic_settings_chevron)
@@ -236,6 +243,11 @@ internal class PluginDetailPage(ctx: SettingsContext, private val model: Plugins
             // A connected Monoid's line and progress show under its workspaces.
             plugin.installed && plugin.isStillfail -> Unit
             plugin.working -> rows += activity.noteRow(activity.getString(R.string.ds_plugins_updating))
+            !plugin.installed && plugin.setupMissing -> rows += activity.noteRow(activity.getString(when (plugin.setupNeeds) {
+                "oauth_app" -> R.string.ds_plugins_needs_oauth_app_detail
+                "composio" -> R.string.ds_plugins_needs_composio_detail
+                else -> R.string.ds_plugins_not_set_up
+            }))
             config?.oauthCode == true -> rows += codeRows(plugin, config)
             config?.showValue == true -> rows += connectLineRows(config)
             !plugin.installed || model.configurationPlugin == plugin.id -> {

@@ -66,7 +66,7 @@ internal class UpcomingMeetingCard(context: Context) : LinearLayout(context) {
     private val pager = RecyclerView(context).apply {
         this.layoutManager = this@UpcomingMeetingCard.layoutManager
         this.adapter = this@UpcomingMeetingCard.adapter
-        overScrollMode = View.OVER_SCROLL_NEVER
+        overScrollMode = View.OVER_SCROLL_ALWAYS
         isNestedScrollingEnabled = false
     }
     private val pageDots = LinearLayout(context).apply {

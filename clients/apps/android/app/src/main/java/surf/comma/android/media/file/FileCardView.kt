@@ -10,7 +10,6 @@ import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.annotation.MainThread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +27,7 @@ import surf.comma.android.ui.ActionMenu
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignTypography
 import java.io.File
+import surf.comma.android.ui.widget.Notice
 
 /**
  * Any attachment that is not shown inline, including SVG, HTML and PDF: they may run scripts or
@@ -141,7 +141,7 @@ class FileCardView(context: Context) : LinearLayout(context) {
     private fun onTap() {
         val attachment = attachment ?: return
         val download = download ?: run {
-            Toast.makeText(context, R.string.media_file_unavailable, Toast.LENGTH_SHORT).show()
+            Notice.show(context, R.string.media_file_unavailable)
             return
         }
         if (download.state.value is MediaDownloadState.Downloading) {
@@ -199,7 +199,7 @@ class FileCardView(context: Context) : LinearLayout(context) {
         fun open(context: Context, file: File, attachment: MediaAttachment): Boolean {
             val uri = MediaFileProvider.uri(context, file) ?: run {
                 // Only the downloads are shared; anything else is refused, never crashes the list.
-                Toast.makeText(context, R.string.media_file_unavailable, Toast.LENGTH_SHORT).show()
+                Notice.show(context, R.string.media_file_unavailable)
                 return false
             }
             val intent = Intent(Intent.ACTION_VIEW)
@@ -209,7 +209,7 @@ class FileCardView(context: Context) : LinearLayout(context) {
                 context.startActivity(intent)
                 true
             } catch (_: ActivityNotFoundException) {
-                Toast.makeText(context, R.string.media_file_no_app, Toast.LENGTH_SHORT).show()
+                Notice.show(context, R.string.media_file_no_app)
                 false
             }
         }

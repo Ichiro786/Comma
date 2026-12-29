@@ -79,6 +79,8 @@ internal object LicenseCatalog {
             // Shipped inside the math layout library; its own listing covers only its code.
             LicenseEntry("KaTeX fonts", null, listOf("SIL Open Font License 1.1"), "https://github.com/KaTeX/KaTeX",
                 LicenseText.Assets(listOf("licenses/KaTeX-fonts-OFL.txt"))),
+            LicenseEntry("Emojibase", null, listOf("MIT License"), "https://github.com/milesj/emojibase",
+                LicenseText.Assets(listOf("licenses/Emojibase-LICENSE.txt"))),
             // Commercially licensed: listed, but the icon files and license are not redistributed.
             LicenseEntry("Central Icons", null, listOf(commercial), null, null),
         )

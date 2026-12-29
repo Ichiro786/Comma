@@ -31,6 +31,7 @@ import surf.comma.android.chat.live.AgentLocationAnswers
 import surf.comma.android.chat.live.LocationSharing
 import surf.comma.android.chat.data.ConversationSourceFactory
 import surf.comma.android.chat.live.ChatGraph
+import surf.comma.android.server.Servers
 import surf.comma.android.shell.AppShell
 import surf.comma.android.chat.live.ChatNavigation
 import surf.comma.android.chat.live.ChatNavigator
@@ -50,6 +51,11 @@ import surf.comma.android.media.viewer.ImageViewerActivity
 import surf.comma.android.miniapps.MiniAppLinks
 import surf.comma.android.media.localViewerImage
 import surf.comma.android.notify.ReplyLink
+import surf.comma.android.entry.ComposeEntry
+import surf.comma.android.entry.SharedContent
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import surf.comma.android.notify.ReplyNotifications
 import surf.comma.android.ui.MessageActionsPopup
 import surf.comma.android.ui.widget.BackdropBlurLayout
@@ -68,6 +74,8 @@ class MainActivity : ComponentActivity() {
     // Live chat.
     private var auth: AuthRepository? = null
     private var live: LiveChatScreen? = null
+    /** A share or shortcut waiting for the chat to load. */
+    private var entry: Job? = null
     private var shell: AppShell? = null
     private var replies: ReplyNotifications? = null
     private val navigator = ChatNavigator()
@@ -134,6 +142,9 @@ class MainActivity : ComponentActivity() {
         openReply(intent)
         openCall(intent)
         openLink(intent)
+        // A recreated activity has handled its intent already.
+        if (savedInstanceState == null) openEntry(intent)
+        ComposeEntry.publishShortcut(this)
         lifecycleScope.launch { session.start() }
         // Collected for the whole activity lifetime: it must react while the sign-in page is on top.
         lifecycleScope.launch {
@@ -159,11 +170,36 @@ class MainActivity : ComponentActivity() {
         openReply(intent)
         openCall(intent)
         openLink(intent)
+        openEntry(intent)
     }
 
     /**
-     * A public Mini App link opens its Shared app page (after sign-in when needed). A link of another environment gets
-     * an error, never the other environment.
+     * A share into the app, or a shortcut to a new message: once the main chat has loaded, it comes forward, and what
+     * was shared goes into its draft for the person to send.
+     */
+    private fun openEntry(intent: Intent) {
+        val share = SharedContent.of(intent, packageName)
+        if (share == null && intent.action != ComposeEntry.ACTION) return
+        // Once only: coming back to this activity later must not add the files again.
+        intent.action = Intent.ACTION_MAIN
+        val session = auth ?: return
+        entry?.cancel()
+        entry = lifecycleScope.launch {
+            val scope = session.conversationScope.filterNotNull().first()
+            ChatGraph.conversations(this@MainActivity).state.first { it.scope === scope && it.draft != null }
+            shell?.closeRouterThreads()
+            shell?.revealRouter()
+            if (share != null) {
+                if (share.text.isNotEmpty()) live?.fillDraft(share.text, focus = false)
+                live?.attachShared(share.uris)
+            }
+            live?.focusComposer()
+        }
+    }
+
+    /**
+     * A public Mini App link opens its Shared app page (after sign-in when needed). A link of another server gets
+     * an error, never the other server.
      */
     private fun openLink(intent: Intent?) {
         val url = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
@@ -172,10 +208,12 @@ class MainActivity : ComponentActivity() {
         surf.comma.android.tasks.TaskDeepLinks.parse(url, BuildConfig.APP_URL_SCHEME)?.let {
             return shell.openTaskLink(it)
         }
-        val api = android.net.Uri.parse(BuildConfig.BACKEND_BASE_URL)
+        val server = Servers.current(this)
         val store = surf.comma.android.workspace.WorkspaceGraph.get(this)
-        MiniAppLinks.sharedToken(url, api)?.let { return shell.openMiniAppLink(it) }
-        if (MiniAppLinks.isClaimed(url)) store.showToast(getString(R.string.mini_apps_link_invalid), error = true)
+        MiniAppLinks.sharedToken(url, server.web)?.let { return shell.openMiniAppLink(it) }
+        if (server.custom && MiniAppLinks.isClaimed(url, Servers.builtIn.web)) {
+            store.showToast(getString(R.string.server_link_elsewhere, Servers.builtIn.host, server.host), error = true)
+        } else if (MiniAppLinks.isClaimed(url, server.web)) store.showToast(getString(R.string.mini_apps_link_invalid), error = true)
     }
 
     /** The call notification opens the call page; it never starts a call. */

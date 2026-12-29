@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_picker_title">Photo picker</string>
+    <string name="media_picker_recents">Recents</string>
+    <string name="media_picker_albums">Album: %1$s</string>
+    <string name="media_picker_files">Files</string>
+    <string name="media_picker_system">System picker</string>
+    <string name="media_picker_limited">Comma can see only the photos you selected.</string>
+    <string name="media_picker_select_more">Select more</string>
+    <string name="media_picker_empty">No photos or videos</string>
+    <string name="media_picker_today">Today</string>
+    <string name="media_picker_yesterday">Yesterday</string>
+    <string name="media_picker_photo">Photo, %1$s</string>
+    <string name="media_picker_video">Video, %1$s</string>
+    <string name="media_picker_picked">Selected, number %1$d</string>
+    <string name="media_picker_remove">Remove item %1$d</string>
+    <string name="settings_media_picker">Photo picker</string>
+    <string name="settings_media_picker_app">In Comma</string>
+    <string name="settings_media_picker_system">System</string>
+    <string name="media_picker_close_preview">Close preview</string>
+    <string name="media_picker_search">Search</string>
+    <string name="media_picker_search_hint">Name, folder or date (2025-03)</string>
+    <plurals name="media_picker_add">
+        <item quantity="one">Add %d item</item>
+        <item quantity="other">Add %d items</item>
+    </plurals>
+</resources>

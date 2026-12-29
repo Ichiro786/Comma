@@ -62,8 +62,10 @@ import surf.comma.android.ui.kit.tactile
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignTypography
+import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.theme.UiSansTypeface
 import kotlin.coroutines.resume
+import surf.comma.android.ui.widget.Notice
 
 /**
  * What the Router Chat's question and request cards do, shared with its thread pages: a card the Agent sent into a
@@ -171,6 +173,7 @@ internal class RouterThreadScreen(
             .then(TaskRefCardLayout(TaskTheme(activity), activity.getString(R.string.chat_task_ref), UiSansTypeface)
             .then(QuestionCardLayout(activity, interactive = cards != null))
             .then(AgentRequestCardLayout(activity))
+            .then(surf.comma.android.dynamicui.DynamicUiCardLayout(activity))
             .then(ThreadRepliesLayout(activity))),
         bubbles = true,
     )
@@ -260,6 +263,12 @@ internal class RouterThreadScreen(
         timeline.onOpenMedia = { item, index ->
             openChatMedia(activity, media, prepared, item, index, revealMedia, alignMedia)
         }
+        timeline.widgets = surf.comma.android.dynamicui.DynamicUiCards.of(activity, propose = { text ->
+            val words = field.text.toString().trimEnd()
+            field.setText(if (words.isEmpty()) text else "$words\n\n$text")
+            field.setSelection(field.text.length)
+            field.requestFocus()
+        })
         cards?.let {
             timeline.questionHost = it.questions
             timeline.requestHost = it.requests
@@ -463,7 +472,7 @@ internal class RouterThreadScreen(
         applyingDraft = false
         owner.lifecycleScope.launch {
             if (threads.send(scope, rootMessageId, text) == null) {
-                android.widget.Toast.makeText(activity, R.string.thread_send_failed, android.widget.Toast.LENGTH_SHORT).show()
+                Notice.show(activity, R.string.thread_send_failed)
                 if (field.text.isNullOrEmpty()) field.setText(text)
             } else {
                 timeline.followLatest()
@@ -472,7 +481,7 @@ internal class RouterThreadScreen(
     }
 
     private fun View.selectionTickIfEnabled() {
-        if (isEnabled) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        if (isEnabled) SurfaceTick.SELECT.on(this)
     }
 
     override fun onTopChanged(top: Boolean) {

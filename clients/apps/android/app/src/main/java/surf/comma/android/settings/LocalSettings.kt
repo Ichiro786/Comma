@@ -14,8 +14,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import surf.comma.android.ui.Background
 import surf.comma.android.ui.Appearance
 import surf.comma.android.ui.AppearanceStore
+import surf.comma.android.ui.theme.AccentChoice
+import surf.comma.android.ui.theme.AppAccent
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.widget.LiquidGlass
 import java.util.Collections
@@ -44,6 +52,7 @@ data class LocalSettingsState(
     val textSize: TextSize,
     val language: Language,
     val glass: Boolean = false,
+    val accent: AccentChoice = AccentChoice(),
     val personalMeetingBot: Boolean = false,
     /** The Router Chat shows its thread replies in the main chat; off folds them behind their root's thread bar. */
     val showThreadRepliesInMain: Boolean = false,
@@ -62,16 +71,20 @@ interface LocalSettingsBackend {
     fun applyTextSize(value: TextSize)
     fun applyLanguage(value: Language)
     fun applyGlass(value: Boolean)
+    fun applyAccent(value: AccentChoice) {}
     fun applyPersonalMeetingBot(value: Boolean) {}
     fun applyShowThreadRepliesInMain(value: Boolean) {}
     fun applyRouterThreads(value: Boolean) {}
 }
 
 /**
- * Theme, text size, language and the experimental glass: kept on this device and applied at once. The new value shows
+ * Theme, text size, language and the glass: kept on this device and applied at once. The new value shows
  * immediately; if applying it fails, the previous value comes back with a [SettingsNotice].
  */
 class LocalSettings(private val backend: LocalSettingsBackend) {
+    /** For the switches: each waits for the disk, and its thumb is moving while it does. */
+    private val disk = CoroutineScope(SupervisorJob() + Background.files)
+    private val inOrder = Mutex()
     private val mutableState = MutableStateFlow(backend.read())
     val state: StateFlow<LocalSettingsState> = mutableState.asStateFlow()
     private val mutableNotices = MutableSharedFlow<SettingsNotice>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -93,10 +106,15 @@ class LocalSettings(private val backend: LocalSettingsBackend) {
         backend.applyGlass(value)
     }
 
+    fun setAccent(value: AccentChoice) = change(SettingsAction.ACCENT, { it.accent == value }, { it.copy(accent = value) }) {
+        backend.applyAccent(value)
+    }
+
     fun setPersonalMeetingBot(value: Boolean) = change(
         SettingsAction.PERSONAL_MEETING_BOT,
         { it.personalMeetingBot == value },
         { it.copy(personalMeetingBot = value) },
+        back = { now, was -> now.copy(personalMeetingBot = was.personalMeetingBot) },
     ) {
         backend.applyPersonalMeetingBot(value)
     }
@@ -105,6 +123,7 @@ class LocalSettings(private val backend: LocalSettingsBackend) {
         SettingsAction.THREAD_REPLIES,
         { it.showThreadRepliesInMain == value },
         { it.copy(showThreadRepliesInMain = value) },
+        back = { now, was -> now.copy(showThreadRepliesInMain = was.showThreadRepliesInMain) },
     ) {
         backend.applyShowThreadRepliesInMain(value)
     }
@@ -113,6 +132,7 @@ class LocalSettings(private val backend: LocalSettingsBackend) {
         SettingsAction.ROUTER_THREADS,
         { it.routerThreads == value },
         { it.copy(routerThreads = value) },
+        back = { now, was -> now.copy(routerThreads = was.routerThreads) },
     ) {
         backend.applyRouterThreads(value)
     }
@@ -121,17 +141,23 @@ class LocalSettings(private val backend: LocalSettingsBackend) {
         action: SettingsAction,
         unchanged: (LocalSettingsState) -> Boolean,
         next: (LocalSettingsState) -> LocalSettingsState,
+        /** Kept on the disk's own thread; [back] puts the setting itself back if that fails. */
+        back: ((LocalSettingsState, LocalSettingsState) -> LocalSettingsState)? = null,
         apply: () -> Unit,
     ) {
         val before = mutableState.value
         if (unchanged(before)) return
         mutableState.update(next)
-        try {
+        fun keep(undo: () -> Unit) = try {
             apply()
         } catch (_: Exception) {
-            mutableState.value = before
+            undo()
             mutableNotices.tryEmit(SettingsNotice(action, SettingsProblem.STORAGE))
+            Unit
         }
+        if (back == null) return keep { mutableState.value = before }
+        // Another setting may have changed by then, and stays; one changed again is its own next write's to settle.
+        disk.launch { inOrder.withLock { keep { mutableState.update { if (unchanged(it)) back(it, before) else it } } } }
     }
 }
 
@@ -150,6 +176,7 @@ class AndroidLocalSettings(context: Context) : LocalSettingsBackend {
         TextSizeStore.get(app),
         readLanguage(),
         GlassStore.get(app),
+        AppAccent.get(app),
         PersonalMeetingBotStore.get(app),
         ThreadRepliesStore.get(app),
         RouterThreadsStore.get(app),
@@ -164,6 +191,11 @@ class AndroidLocalSettings(context: Context) : LocalSettingsBackend {
 
     override fun applyGlass(value: Boolean) {
         GlassStore.set(app, value)
+        OpenActivities.recreateAll()
+    }
+
+    override fun applyAccent(value: AccentChoice) {
+        AppAccent.set(app, value)
         OpenActivities.recreateAll()
     }
 
@@ -203,13 +235,16 @@ object TextSizeStore {
     }
 }
 
-/** The experimental glass, off until the member turns it on. [load] runs before the first screen binds. */
+/**
+ * The glass, on until the member asks for less transparency: every surface is then the solid one. [load] runs before
+ * the first screen binds.
+ */
 object GlassStore {
     private const val PREFS = "appearance"
     private const val KEY = "glass"
 
     fun get(context: Context): Boolean =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, true)
 
     fun set(context: Context, value: Boolean) {
         check(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

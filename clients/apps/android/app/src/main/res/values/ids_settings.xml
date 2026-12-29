@@ -31,6 +31,9 @@
     <item name="settings_delete_account_email_input" type="id" />
     <item name="settings_meetings" type="id" />
     <item name="settings_debug" type="id" />
+    <item name="settings_frames" type="id" />
+    <item name="settings_frames_record" type="id" />
+    <item name="settings_frames_copy" type="id" />
     <item name="settings_debug_personal_meeting_bot" type="id" />
     <item name="settings_debug_router_threads" type="id" />
     <item name="meetings_card" type="id" />
@@ -46,4 +49,20 @@
     <item name="meetings_join_paste" type="id" />
     <item name="meetings_join_title" type="id" />
     <item name="meetings_join" type="id" />
+    <item name="settings_colors" type="id" />
+    <item name="colors_preview" type="id" />
+    <item name="colors_device" type="id" />
+    <item name="colors_bubble_follow" type="id" />
+    <item name="colors_agent" type="id" />
+    <item name="colors_apply" type="id" />
+    <item name="colors_reset" type="id" />
+    <item name="settings_server" type="id" />
+    <item name="server_enter" type="id" />
+    <item name="server_switch" type="id" />
+    <item name="server_back" type="id" />
+    <item name="server_test" type="id" />
+    <item name="server_diagnostics" type="id" />
+    <item name="connection_error_diagnostics" type="id" />
+    <item name="auth_server" type="id" />
+    <item name="connection_error_server" type="id" />
 </resources>

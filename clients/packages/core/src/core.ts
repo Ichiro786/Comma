@@ -66,6 +66,7 @@ import { registerSystemFiles } from "./system-files.ts";
 import { registerTaskFiles } from "./task-files.ts";
 import { registerRepoSnapshots } from "./repo-snapshots.ts";
 import { registerDocSnapshots } from "./doc-imports.ts";
+import { registerWhiteboards } from "./whiteboards.ts";
 import { CORE_LIMITS, type CoreLimits } from "./limits.ts";
 import { Marks } from "./marks.ts";
 import { MeetingRecorder, registerNoMeetingRecorder } from "./meeting/recorder.ts";
@@ -96,6 +97,7 @@ import { Stations } from "./stations/index.ts";
 import { Linear } from "./linear.ts";
 import { Telegram } from "./telegram.ts";
 import { Notifications } from "./notifications.ts";
+import { registerStandingMemory } from "./standing-memory.ts";
 import { Voice } from "./voice.ts";
 import type { Recorder } from "./record.ts";
 import { TOPIC_SPECS, TOPICS } from "./contract.ts";
@@ -381,6 +383,7 @@ export class Core {
     this.personalMeetings = new PersonalMeetings(ctx, this.workspaces);
     this.upcomingMeetings = new UpcomingMeetings(ctx, this.workspaces);
     this.notifications = new Notifications(ctx);
+    registerStandingMemory(ctx);
     const deviceSetup = new DeviceSetup(ctx, registerConnectorCredentials(ctx));
     this.devices = new Devices(ctx, this.workspaces, deviceSetup);
     // The sandboxes whose screen was asked for (`coding.screen`): a view of one asks again while it is open.
@@ -451,6 +454,7 @@ export class Core {
     );
     registerRepoSnapshots(ctx);
     registerDocSnapshots(ctx);
+    registerWhiteboards(ctx);
     registerCoding(ctx);
     this.driveCatalog = new DriveCatalog(ctx, this.workspaces);
     this.marks = new Marks(ctx);

@@ -7,5 +7,20 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowBackground">@color/canvas_grey</item>
         <item name="android:forceDarkAllowed">false</item>
+        <!-- The system lays a grey veil behind three-button navigation unless told not to. -->
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <!-- The system's own date and time dialogs, and text menus. -->
+        <item name="android:colorBackground">@color/token_bg_primary</item>
+        <item name="android:colorBackgroundFloating">@color/token_bg_primary</item>
+        <item name="android:colorPrimary">@color/token_bg_tertiary</item>
+        <item name="android:colorAccent">@color/token_bg_brand_solid</item>
+    </style>
+
+    <!-- The system's date and time pickers. -->
+    <style name="Theme.Comma.Picker" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/picker_dialog</item>
+        <item name="android:colorAccent">@color/token_bg_brand_solid</item>
+        <item name="android:colorControlActivated">@color/token_bg_brand_solid</item>
     </style>
 </resources>

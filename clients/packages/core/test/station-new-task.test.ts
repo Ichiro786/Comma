@@ -11,6 +11,7 @@ import {
   signedIn,
   startTestCore,
 } from "../src/testing/index.ts";
+import { reply } from "../src/testing/stations.ts";
 
 const WS = "wsp_1";
 
@@ -90,6 +91,35 @@ describe("Tasks made on a station from here", () => {
       },
       { id: "claude", name: "claude", runtimes: ["claude"], model: null, models: [] },
     ]);
+  });
+
+  it("lets a computer's own sign-in run Tasks, or says why the station will not", async () => {
+    const t = setup();
+    t.a.profiles = [];
+    let agySignedIn = false;
+    const asked: unknown[] = [];
+    t.a.on("POST", "/profiles/machine", (_request, body) => {
+      asked.push(body);
+      if (!agySignedIn)
+        return reply(400, { error: "Antigravity CLI is not signed in here." });
+      t.a.profiles = [{ id: "machine-agy", name: "ada@example.test", runtime: "agy" }];
+      return reply(200, { id: "machine-agy" });
+    });
+    await t.time.pass(100);
+    const use = () =>
+      t.client.call("stations.useOwnLogin", {
+        workspace: WS,
+        station: "st_a",
+        runtime: "agy",
+      });
+    await expect(use()).rejects.toThrow("Antigravity CLI is not signed in here.");
+
+    agySignedIn = true;
+    await use();
+    expect(asked).toEqual([{ runtime: "agy" }, { runtime: "agy" }]);
+    expect(
+      await t.client.call("stations.profiles", { workspace: WS, station: "st_a" })
+    ).toMatchObject([{ name: "ada@example.test", runtimes: ["agy"] }]);
   });
 
   it("makes a Task with its first message once per key, which opens as any Task", async () => {

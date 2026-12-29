@@ -34,6 +34,7 @@ import {
   type AgentSelection,
   type CatalogModel,
   type ModelProtocol,
+  type ModelTestResult,
   type ProviderPreset,
   type QuotaResetKind,
   type QuotaResetOffer,
@@ -71,6 +72,12 @@ type View =
       method?: ConnectMethod;
       key: string;
       baseUrl: string;
+      /** A Custom endpoint's one model, when the reader names it instead of listing them. */
+      model?: string;
+      /** Its extra request headers as typed, one "Name: value" a line. */
+      headers?: string;
+      idempotent?: boolean;
+      test?: ModelTestResult | "running" | undefined;
       /** The wire protocol of an endpoint outside the catalog. */
       protocol?: ModelProtocol;
       busy: boolean;
@@ -272,6 +279,41 @@ const nameField = (
     ),
   },
 });
+
+/** A connection test the provider refused, in words. */
+function testFailure(
+  m: ReturnType<typeof useCommaMessages>,
+  result: ModelTestResult
+): string {
+  const status = { status: String(result.status ?? "") };
+  const said = {
+    unauthorized: () => m.settings_providers_test_unauthorized(status),
+    payment_required: () => m.settings_providers_test_payment_required(status),
+    not_found: () => m.settings_providers_test_not_found(status),
+    conflict: () => m.settings_providers_test_conflict(status),
+    rate_limited: () => m.settings_providers_test_rate_limited(status),
+    unavailable: () => m.settings_providers_test_unavailable(status),
+    rejected: () => m.settings_providers_test_rejected(status),
+    timeout: () => m.settings_providers_test_timeout(),
+  }[result.reason ?? ""];
+  const text = said ? said() : m.settings_providers_test_unreachable();
+  return result.detail ? `${text} ${result.detail}` : text;
+}
+
+/**
+ * The typed headers, one "Name: value" a line: undefined with none, null where a
+ * line is not one.
+ */
+function parseHeaders(text: string): Record<string, string> | null | undefined {
+  const headers: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const match = /^\s*([A-Za-z0-9-]{1,64})\s*:\s*(.*\S)\s*$/.exec(line);
+    if (!match) return null;
+    headers[match[1]!] = match[2]!;
+  }
+  return Object.keys(headers).length ? headers : undefined;
+}
 
 /**
  * Settings → Model & API: the model the Router runs on, the model a Task runs
@@ -533,6 +575,17 @@ export function useModelsCategory(enabled: boolean): {
     if (!workspace) return;
     void write(() =>
       call("models.updateProfile", { workspace, profile: account.id, use_credits: on })
+    );
+  };
+  // A Custom endpoint that bills every request: each is named and none retried.
+  const setIdempotent = (account: ShownProfile, on: boolean) => {
+    if (!workspace) return;
+    void write(() =>
+      call("models.updateProfile", {
+        workspace,
+        profile: account.id,
+        idempotency_key: on,
+      })
     );
   };
   const toggleProfile = (account: ShownProfile) => {
@@ -1162,7 +1215,9 @@ export function useModelsCategory(enabled: boolean): {
   const choice = (
     label: string,
     selection: AgentSelection,
-    onChange: (next: TaskModelSelection) => void
+    onChange: (next: TaskModelSelection) => void,
+    // It follows a model the server does not have: a profile has to be added.
+    missing = false
   ) => {
     const model =
       selection.kind === "catalog" ? modelById.get(selection.model) : undefined;
@@ -1178,14 +1233,18 @@ export function useModelsCategory(enabled: boolean): {
     const warning =
       selection.kind === "catalog"
         ? runWarning(model, selection.allow_paid, selection.profile_id)
-        : undefined;
+        : missing
+          ? m.settings_providers_no_model_hint()
+          : undefined;
     return {
       controlLeading: (
         <ModelPicker
           label={label}
           value={value}
           builtin={{
-            label: m.settings_providers_builtin(),
+            label: missing
+              ? m.settings_providers_no_model()
+              : m.settings_providers_builtin(),
             icon: <CommaProductMark className="size-4 shrink-0" />,
           }}
           models={pickerModels(
@@ -1244,7 +1303,8 @@ export function useModelsCategory(enabled: boolean): {
     const picked = choice(
       agent.name,
       agent.selection ?? { kind: "builtin" },
-      (selection) => selectAgentModel(agent, selection)
+      (selection) => selectAgentModel(agent, selection),
+      !!agent.unavailable
     );
     // Its role in a line; "Router ·" only where it has a name of its own, so "Router" is not said twice.
     const named = agent.name.trim().toLowerCase() !== "router";
@@ -1291,7 +1351,8 @@ export function useModelsCategory(enabled: boolean): {
           ...choice(
             m.settings_providers_worker(),
             agents.task_model.selection,
-            selectTaskModel
+            selectTaskModel,
+            !!agents.task_model.unavailable
           ),
         },
       ]
@@ -1695,7 +1756,13 @@ export function useModelsCategory(enabled: boolean): {
           preset: entry.id,
           ...(only ? { method: only } : {}),
           key: "",
-          baseUrl: "",
+          baseUrl: entry.defaults?.baseUrl ?? "",
+          ...(entry.defaults
+            ? {
+                model: entry.defaults.model,
+                idempotent: entry.defaults.idempotencyKey,
+              }
+            : {}),
           busy: false,
         });
         // A plan alone has nothing to fill in: its sign-in starts now.
@@ -1885,7 +1952,8 @@ export function useModelsCategory(enabled: boolean): {
             "models.connect.base-url",
             m.settings_providers_base_url(),
             current.baseUrl,
-            (baseUrl) => setView({ ...current, baseUrl, error: undefined }),
+            (baseUrl) =>
+              setView({ ...current, baseUrl, error: undefined, test: undefined }),
             {
               placeholder: entry.discover?.placeholder ?? "https://api.example.com/v1",
               ...(entry.discover
@@ -1919,9 +1987,27 @@ export function useModelsCategory(enabled: boolean): {
             disabled: busy,
             items: protocols.map((id) => ({ id, label: protocolLabels[id] })),
             onChange: (id) =>
-              setView({ ...current, protocol: id as ModelProtocol, error: undefined }),
+              setView({
+                ...current,
+                protocol: id as ModelProtocol,
+                error: undefined,
+                test: undefined,
+              }),
           },
         });
+      // A Custom endpoint of the reader's own has settings the catalog's providers do not need.
+      const ownEndpoint = isKey && entry.keySource === "custom";
+      if (ownEndpoint)
+        fields.push(
+          nameField(
+            "models.connect.model",
+            m.settings_providers_model_id(),
+            current.model ?? "",
+            (model) =>
+              setView({ ...current, model, error: undefined, test: undefined }),
+            { description: m.settings_providers_model_id_hint(), disabled: busy }
+          )
+        );
       if (isKey)
         fields.push(
           nameField(
@@ -1930,7 +2016,7 @@ export function useModelsCategory(enabled: boolean): {
               ? m.settings_providers_key_optional()
               : m.settings_providers_key(),
             current.key,
-            (key) => setView({ ...current, key, error: undefined }),
+            (key) => setView({ ...current, key, error: undefined, test: undefined }),
             {
               description: m.settings_providers_key_notice(),
               type: "password",
@@ -1939,6 +2025,113 @@ export function useModelsCategory(enabled: boolean): {
             }
           )
         );
+
+      const headers = ownEndpoint ? parseHeaders(current.headers ?? "") : undefined;
+      const model = ownEndpoint ? (current.model ?? "").trim() : "";
+      const testable =
+        ownEndpoint &&
+        !busy &&
+        current.test !== "running" &&
+        !!model &&
+        !!current.baseUrl.trim() &&
+        !!protocol &&
+        headers !== null;
+      const testConnection = () => {
+        if (!testable || !workspace || !protocol || headers === null) return;
+        const requested = generation.current;
+        const asked: View = { ...current, test: "running", error: undefined };
+        setView(asked);
+        const key = current.key.trim();
+        const answered = (test: ModelTestResult) => {
+          if (requested === generation.current) settleForm(asked, { ...asked, test });
+        };
+        call("models.testProfile", {
+          workspace,
+          base_url: current.baseUrl.trim(),
+          protocol,
+          model,
+          ...(key ? { api_key: key } : {}),
+          ...(headers ? { headers } : {}),
+          ...(current.idempotent ? { idempotency_key: true } : {}),
+        }).then(answered, (reason: unknown) => {
+          if (requested === generation.current)
+            settleForm(asked, {
+              ...asked,
+              test: undefined,
+              error: message(reason),
+            });
+        });
+      };
+      if (ownEndpoint) {
+        fields.push(
+          {
+            id: "models.connect.headers",
+            title: m.settings_providers_headers(),
+            description: m.settings_providers_headers_hint(),
+            ...(headers === null
+              ? { errorMessage: m.settings_providers_headers_error() }
+              : {}),
+            layout: "field",
+            control: {
+              type: "custom",
+              content: (
+                <textarea
+                  className="w-full resize-y rounded-md border border-primary bg-primary px-md py-sm font-mono text-xs text-primary outline-none"
+                  rows={2}
+                  aria-label={m.settings_providers_headers()}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="X-Name: value"
+                  disabled={busy}
+                  value={current.headers ?? ""}
+                  onChange={(event) =>
+                    setView({
+                      ...current,
+                      headers: event.target.value,
+                      error: undefined,
+                      test: undefined,
+                    })
+                  }
+                />
+              ),
+            },
+          },
+          {
+            id: "models.connect.idempotency",
+            title: m.settings_providers_idempotency(),
+            description: m.settings_providers_idempotency_hint(),
+            control: {
+              type: "toggle",
+              checked: current.idempotent ?? false,
+              disabled: busy,
+              onChange: (event) =>
+                setView({
+                  ...current,
+                  idempotent: event.target.checked,
+                  test: undefined,
+                }),
+            },
+          },
+          {
+            id: "models.connect.test",
+            title: m.settings_providers_test(),
+            ...(current.test && current.test !== "running"
+              ? current.test.ok
+                ? { description: m.settings_providers_test_ok() }
+                : { errorMessage: testFailure(m, current.test) }
+              : {}),
+            control: {
+              type: "button",
+              label:
+                current.test === "running"
+                  ? m.settings_providers_testing()
+                  : m.settings_providers_test(),
+              disabled: !testable,
+              onPress: testConnection,
+            },
+          }
+        );
+      }
 
       const attempt = signIn.state.attempt;
       // A browser sign-in that hands back a code is two steps, one row each:
@@ -2046,7 +2239,8 @@ export function useModelsCategory(enabled: boolean): {
       const canSubmit = isKey
         ? !busy &&
           (entry.keyOptional || !!current.key.trim()) &&
-          (!entry.baseUrl || !!current.baseUrl.trim())
+          (!entry.baseUrl || !!current.baseUrl.trim()) &&
+          headers !== null
         : !busy && !waiting && (!attempt || !!signIn.state.code.trim());
       const submit = () => {
         if (!canSubmit || !workspace) return;
@@ -2077,8 +2271,11 @@ export function useModelsCategory(enabled: boolean): {
           ...(entry.baseUrl ? { base_url: baseUrl } : {}),
           ...(protocol ? { protocol } : {}),
           // An endpoint outside the catalog lists its models first; the
-          // profile serves those ids.
+          // profile serves those ids, unless the reader named one.
           ...(entry.discover && protocol ? { discover: true } : {}),
+          ...(model ? { models: [model] } : {}),
+          ...(headers ? { headers } : {}),
+          ...(current.idempotent ? { idempotency_key: true } : {}),
         }).then(
           (created) => {
             if (requested !== generation.current) return;
@@ -2817,6 +3014,21 @@ export function useModelsCategory(enabled: boolean): {
                 setRename({ kind: "profile", id: account.id, name, busy: false }),
             },
           },
+          ...(!account.subscription && account.source === "custom"
+            ? [
+                {
+                  id: "models.profile.manage.idempotency",
+                  title: m.settings_providers_idempotency(),
+                  description: m.settings_providers_idempotency_hint(),
+                  control: {
+                    type: "toggle" as const,
+                    checked: account.idempotency_key === true,
+                    onChange: () =>
+                      setIdempotent(account, account.idempotency_key !== true),
+                  },
+                },
+              ]
+            : []),
           // The fix lives in the banner while there is something to fix: said once, not twice.
           ...((!account.subscription || entry?.subscriptionSource) && !problem?.fix
             ? [

@@ -45,3 +45,11 @@ SoLoader NativeLoader (com.facebook.soloader:nativeloader, used as a library)
 https://github.com/facebook/SoLoader
 Copyright (c) Meta Platforms, Inc. and affiliates.
 License: Apache License, Version 2.0 (Apache-2.0)
+
+comma emoji list — third-party notices
+
+Emojibase (emojibase-data, its English and Chinese emoji names and order as app/src/main/assets/emoji/emoji.tsv)
+https://github.com/milesj/emojibase
+Copyright (c) 2017-2019 Miles Johnson
+License: MIT
+The license text is included in app/src/main/assets/licenses/Emojibase-LICENSE.txt.

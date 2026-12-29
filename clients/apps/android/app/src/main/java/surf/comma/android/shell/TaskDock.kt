@@ -10,6 +10,7 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -25,6 +26,7 @@ import surf.comma.android.auth.AuthGraph
 import surf.comma.android.chat.live.LiveChatScreen
 import surf.comma.android.labels.LabelDot
 import surf.comma.android.labels.TaskLabelsSheet
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.routines.ProviderMarks
 import surf.comma.android.tasks.TaskLabel
 import surf.comma.android.tasks.TaskStatusBucket
@@ -52,7 +54,9 @@ import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignLabelColors
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
+import surf.comma.android.ui.theme.SurfaceSpec
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.edgedInDark
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -64,7 +68,7 @@ import kotlin.math.roundToInt
  * slides the sheet away. Another Task opened while one is docked takes over the same dock.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-class TaskDock(private val shell: Shell, private val onState: (open: Boolean, raised: Boolean) -> Unit) : FrameLayout(shell.activity) {
+class TaskDock(private val shell: Shell, onState: (open: Boolean, raised: Boolean) -> Unit) : FrameLayout(shell.activity) {
     private val activity = shell.activity
     private val store = shell.store
     private val theme = TaskTheme(activity)
@@ -77,7 +81,7 @@ class TaskDock(private val shell: Shell, private val onState: (open: Boolean, ra
     private var panelRadii = CornerRadii(0f, 0f, 0f, 0f)
     private val panel = FrameLayout(activity).apply {
         id = R.id.task_dock
-        background = rounded(activity.getColor(R.color.token_bg_primary), activity.dpf(BAR_RADIUS_DP))
+        background = rounded(activity.getColor(R.color.token_bg_primary), activity.dpf(BAR_RADIUS_DP)).edgedInDark(activity)
         outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: View, outline: android.graphics.Outline) = panelRadii.outline(view, outline)
         }
@@ -139,6 +143,17 @@ class TaskDock(private val shell: Shell, private val onState: (open: Boolean, ra
     /** Whether the app is on screen; the Task's conversation keeps its stream only while it is, like the router's. */
     private var foreground = true
     private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            // An open details card folds on its own; the sheet stays where it is.
+            if (details.open) return
+            slide.cancel()
+            progress = 1f - SurfaceSpec.backProgress(backEvent.progress) * (1f - SurfaceSpec.BACK_SCALE)
+        }
+
+        override fun handleOnBackCancelled() {
+            if (!details.open) slide.animateTo(1f)
+        }
+
         override fun handleOnBackPressed() {
             if (details.open) details.toggle(false) else minimize()
         }
@@ -152,6 +167,19 @@ class TaskDock(private val shell: Shell, private val onState: (open: Boolean, ra
         }
 
     val isOpen: Boolean get() = taskId != null
+
+    private val scene = FrameScene.Cover(FrameScene.TASK)
+    private var raised = false
+    private val onState = { open: Boolean, up: Boolean ->
+        raised = open && up
+        scene.set(raised)
+        onState(open, up)
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        scene.set(isVisible && raised)
+    }
 
     init {
         visibility = GONE
@@ -224,6 +252,15 @@ class TaskDock(private val shell: Shell, private val onState: (open: Boolean, ra
                 store.openTask(taskId, summary?.groupId ?: screen.referencedTaskGroup(taskId) ?: store.task(taskId)?.groupId ?: taskGroup)
             }
             screen.shareTitle = { task()?.title.orEmpty() }
+            screen.onTakeOverBrowser = { openBrowser() }
+            screen.onCreateTask = { prompt, created ->
+                store.workspaceCalls(taskGroup)?.let { calls ->
+                    surf.comma.android.tasks.coding.NewTaskSheet(activity, calls, prompt) { id ->
+                        created(id)
+                        store.openTask(id)
+                    }.show()
+                }
+            }
             screen.bind()
             life.lifecycleScope.launch {
                 opened.view.state.collect {

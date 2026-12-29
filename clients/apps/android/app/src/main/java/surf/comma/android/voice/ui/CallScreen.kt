@@ -19,6 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
@@ -38,6 +39,7 @@ import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.SurfaceSpec
 import surf.comma.android.voice.CallController
 import surf.comma.android.voice.CallControllerState
 import kotlin.math.max
@@ -104,6 +106,14 @@ class CallScreen(
         includeFontPadding = false
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
+    /** The latest words of each side, under the status on the full page. */
+    private val captions = TextView(activity).apply {
+        id = R.id.call_captions
+        DesignTypography.applyTo(this, Level.REGULAR, DesignFonts.regular)
+        gravity = Gravity.CENTER
+        maxLines = CAPTION_LINES
+        ellipsize = android.text.TextUtils.TruncateAt.START
+    }
     private val toggle = ToggleButton()
     private val outputColumn = ControlColumn(R.id.call_output)
     private val muteColumn = ControlColumn(R.id.call_mute)
@@ -131,6 +141,13 @@ class CallScreen(
     private var lightStatusBars: Boolean? = null
 
     private val back = object : OnBackPressedCallback(false) {
+        // The page starts to fold into its card under the finger.
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            spring.cancel()
+            progress = SurfaceSpec.backProgress(backEvent.progress) * BACK_FOLD
+            applyProgress()
+        }
+        override fun handleOnBackCancelled() = spring.animateTo(0f)
         override fun handleOnBackPressed() = minimize()
     }
 
@@ -151,6 +168,10 @@ class CallScreen(
         addView(avatar, LayoutParams(dp(CallAvatar.BOX_DP), dp(CallAvatar.BOX_DP)))
         addView(name, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(status, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(captions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(CAPTION_SIDE_DP)
+            marginEnd = dp(CAPTION_SIDE_DP)
+        })
         addView(controls, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(CONTROLS_SIDE_DP)
             marginEnd = dp(CONTROLS_SIDE_DP)
@@ -271,7 +292,20 @@ class CallScreen(
             .forEach { it.isEnabled = !terminal && key !in CallUiMemory.ending }
         avatar.speaking = state.agentSpeaking && !terminal
         renderStatus()
+        renderCaptions(state)
         applyProgress()
+    }
+
+    /** What the person said is quieter than the answer; each side keeps the end of its line. */
+    private fun renderCaptions(state: CallControllerState) {
+        val text = android.text.SpannableStringBuilder()
+        state.captions.forEach { line ->
+            if (text.isNotEmpty()) text.append("\n\n")
+            val from = text.length
+            text.append(if (line.text.length > CAPTION_CHARS) "…" + line.text.takeLast(CAPTION_CHARS) else line.text)
+            text.setSpan(android.text.style.ForegroundColorSpan(if (line.fromUser) textSecondary else textPrimary), from, text.length, 0)
+        }
+        if (captions.text.toString() != text.toString()) captions.text = text
     }
 
     private fun renderStatus() {
@@ -431,6 +465,12 @@ class CallScreen(
         status.pivotY = status.height / 2f
         status.translationX = centreX - status.width / 2f
         status.translationY = statusCentre - status.height / 2f
+
+        // In the space between the identity and the controls, on the full page only.
+        val captionTop = nameTop + name.height + dpf(PAGE_STATUS_GAP_DP) + status.height + dpf(CAPTION_GAP_DP)
+        captions.translationY = captionTop
+        captions.alpha = clamp01(1f - p * HANDOVER)
+        captions.visibility = if (captions.alpha > 0f && captionTop + captions.height <= controlsTop) VISIBLE else INVISIBLE
 
         val toggleRight = card.right - dpf(CARD_TOGGLE_END_DP)
         toggle.translationX = lerp(dpf(PAGE_TOGGLE_SIDE_DP),
@@ -634,6 +674,8 @@ class CallScreen(
         /** How long "Call ended" stays after the user's own End. */
         const val USER_END_DWELL_MS = 800L
         const val ENTER_SCALE = 0.96f
+        /** How far towards its card a back gesture folds the page before it is let go. */
+        const val BACK_FOLD = 0.18f
         /** Colours reach the card's a little before the frame does. */
         const val COLOUR_LEAD = 1.4f
         /** The page's buttons are gone by 45 %, the card's start at 55 %. */
@@ -676,6 +718,10 @@ class CallScreen(
         const val END_ICON_DP = 32
         const val CONTROLS_SIDE_DP = 24
         const val LABEL_GAP_DP = 8
+        const val CAPTION_LINES = 7
+        const val CAPTION_CHARS = 140
+        const val CAPTION_SIDE_DP = 32
+        const val CAPTION_GAP_DP = 20
         const val CONTROLS_BOTTOM_DP = 40
         const val TEXT_SIDE_DP = 64
     }

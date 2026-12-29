@@ -21,7 +21,7 @@ python3 scripts/verify-scroll-usage.py
 python3 scripts/verify-release-isolation.py --dexdump "$ANDROID_HOME/build-tools/37.0.0/dexdump"
 ```
 
-Keep `--max-workers=2` on machines with less than 12 GB (Kotlin runs out of memory with more). CI's `scripts/ci-gradle.sh` uses 4 workers and `--parallel` on macOS VMs with at least 4 cores and 12 GB. CI: `Android Checks` in `.github/workflows/client-checks.yml`, which also builds `stagingInternal` with a throwaway key and publishes nothing.
+Keep `--max-workers=2` on machines with less than 12 GB (Kotlin runs out of memory with more). CI's `scripts/ci-gradle.sh` uses 4 workers and `--parallel` on macOS VMs with at least 4 cores and 12 GB. CI: `Android Checks` in `.github/workflows/android-checks.yml`: the unit tests of each flavor, lint, the client core and an unsigned arm64 release build. It holds no signing key and publishes nothing.
 
 ## Variants
 
@@ -84,7 +84,9 @@ Limits: 10 s startup, 8 concurrent calls, 48 KiB chunks; photos re-encoded ≤ 2
 
 ## Dynamic UI
 
-One isolated runtime per opened widget (`dynamic-ui-host.js`), sandboxed opaque-origin frame with a bound `MessagePort`; messages ≤ 40,000 UTF-8 bytes rechecked by `DynamicUiFrame`. Proposals need Add to draft and a later send; links must be HTTPS without credentials and confirmed; state ≤ 32 KiB.
+A declarative widget (`payload.view`) is drawn in its chat row with native views (`ViewTreeView`), under the shared contract in `viewTree.ts`. Its state changes update those views in place and are saved 160 ms after the last change, and when the row or the app leaves the screen. Only rows on the page read the core; 32 widgets stay ready per page. A button's request goes to the composer as a draft; the user sends it.
+
+Every other widget shows its summary and opens in a sheet: one isolated runtime per opened widget (`dynamic-ui-host.js`), sandboxed opaque-origin frame with a bound `MessagePort`; messages ≤ 40,000 UTF-8 bytes rechecked by `DynamicUiFrame`. Proposals need Add to draft and a later send; links must be HTTPS without credentials and confirmed; state ≤ 32 KiB.
 
 ## Settings
 
@@ -98,7 +100,33 @@ Pages belong to the account and Workspace they opened in. Non-text files open in
   -Pandroid.testInstrumentationRunnerArguments.class=surf.comma.android.macrobenchmark.ConversationBenchmarks
 ```
 
+Settings > Frame times records the time of every frame on the phone, for each screen and motion, and gives a table to copy. It is off until the person turns it on. It keeps counts only, in memory, and sends nothing.
+
+`app/src/main/baseline-prof.txt` lists the app's own code for ahead-of-time compilation. A store install compiles it at once. For a sideloaded APK the system does it later, when the phone is idle; to do it at once:
+
+```sh
+adb shell cmd package compile -m speed-profile -f surf.comma.android
+```
+
+## Server
+
+Settings > Server shows the server in use, tests it, and switches to a self-hosted one. The sign-in page and the connection error page open the same page.
+
+- Every address comes from `Servers`. It gives the build's own server (`flavorEndpoints` in `app/build.gradle.kts`) or the one the person chose. Do not write a host anywhere else.
+- The person enters a URL or a domain. The app derives `api.`, `admin.` and `salix.` beside the web app ([Public access](../../../systems/DEPLOYMENT.md#public-access)). A self-hosted server must use HTTPS on the standard port.
+- The app checks each part before a switch. The web app and the API must pass. The app does not use Admin or Salix on a self-hosted server, so their faults do not stop a switch. A check sends no account data and follows no redirect.
+- A switch starts the app again. Credentials, the client core's database, downloads, media caches, account preferences and web storage are separate for each server. Theme, text size, glass, notification and voice engine settings, and the Gemini key, belong to the phone.
+- A chosen server that does not answer stays chosen. The app never goes back to the built-in server by itself.
+- For Google sign-in, the server needs `comma.google_auth.android_client_ids`: the ID of an Android OAuth client with this app's package name and signing SHA-1, in the Google Cloud project of `web_client_id`. The Server page shows both values. Email codes need no change.
+- `comma.suggestedServer` in `gradle.properties` is the address the page offers first.
+- When the app cannot open a chat, the error page names the cause: DNS, certificate, timeout, refused connection, or the server's status and error code for a request. A server that answered is not reported as unreachable for that request.
+- **Copy diagnostics** (error page and Server page) gives the server, its addresses, the app build, the signing SHA-1, the last check and the last 40 requests. It holds no token, header, body, query or ID (`RequestLog`). Failed requests also go to the system log with the tag `CommaRequest`.
+
 ## Credentials and local data
+
+Settings > Voice > Call engine selects what answers a call on this device. **Comma voice** is the default.
+**Gemini Live** connects this device to the Google Live API with the user's own key. Google receives the call audio. When _Share chat and memory_ is on, Google also receives up to 20 recent messages and the saved memory, and the model can send messages to Comma. The key is AES-GCM encrypted with the Keystore key in the no-backup directory, and goes only to `generativelanguage.googleapis.com` in a header.
+**Transcribe and reply** sends each spoken turn to the chat as a message and reads the answer with the device's speech engine.
 
 Session credentials are AES-GCM encrypted with a 256-bit Android Keystore key and written atomically to the no-backup directory; never to logs, exceptions, saved UI state, or `BuildConfig`. Sign-out and account changes clear credentials and per-account caches.
 

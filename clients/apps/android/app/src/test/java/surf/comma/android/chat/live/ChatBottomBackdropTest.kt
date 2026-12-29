@@ -35,6 +35,8 @@ import kotlin.math.abs
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatBottomBackdropTest {
+    @get:org.junit.Rule val solid = surf.comma.android.ui.widget.SolidSurfaces()
+
     @Test fun `content continues under the composer and the bottom wash grows toward the edge`() = checkBand(lift = false)
 
     @Test fun `the bottom band follows the keyboard without growing across the conversation`() = checkBand(lift = true)

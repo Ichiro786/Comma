@@ -2,7 +2,6 @@ package surf.comma.android.ui.widget
 
 import android.animation.ValueAnimator
 import android.graphics.Outline
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -12,6 +11,7 @@ import android.view.ViewTreeObserver
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
+import surf.comma.android.ui.theme.SurfaceSpec
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -26,12 +26,11 @@ internal fun glassMorphRect(start: RectF, end: RectF, wide: Float, tall: Float, 
 }
 
 /**
- * A glass control turning into its menu, on the path measured frame by frame from iOS, without its bounce: a macOS menu has none
- * and members found one too lively. Opening, a drop grows out of the control nearly as wide as it was and spreads into the card,
- * staying round until the end, while the rows sharpen from larger than the shape that clips them. Closing, the drop narrows a
- * little past the control's own width and is drawn back up into the control, which the glass melts it into. The card [list] keeps
- * its final layout: this moves the clip on [rows] and the glass, in the card's own coordinates. The glass draws the shadow from
- * the same shape in the same frame, wider as the shape grows: an elevation shadow lags it and steps.
+ * A glass control turning into its menu, on the shared surface's springs. Opening, the control's own shape grows into
+ * the card, its height a little ahead of its width, while the rows sharpen from larger than the shape that clips them.
+ * Closing, the card goes back into the control the same way, its rows with it until there is no room for them. The card
+ * [list] keeps its final layout: this moves the clip on [rows] and the glass, in the card's own coordinates. The glass
+ * draws the shadow from the same shape in the same frame, wider as the shape grows: an elevation shadow lags it and steps.
  */
 internal class GlassMenuMorph(
     private val list: View,
@@ -44,7 +43,6 @@ internal class GlassMenuMorph(
 ) : ViewOutlineProvider() {
     private val density = list.resources.displayMetrics.density
     private val shown = anchor.alpha
-    private val capsule = GlassShape(Rect(), min(start.width(), start.height()) / 2f)
     private val shape = RectF()
     private var wide = 0f
     private var tall = 0f
@@ -57,8 +55,6 @@ internal class GlassMenuMorph(
     private val openTall = DesignSpring(this, TALL, OPEN_TALL, THRESHOLD)
     private val closeWide = DesignSpring(this, WIDE, CLOSE_WIDE, THRESHOLD)
     private val closeTall = DesignSpring(this, TALL, CLOSE_TALL, THRESHOLD)
-    private val spread = Runnable { openWide.animateTo(1f) }
-    private val draw = Runnable { closeTall.animateTo(0f) }
     /** Coalesces WIDE and TALL spring ticks that land in the same frame into a single update(). */
     private val flush = ViewTreeObserver.OnPreDrawListener {
         if (dirty) {
@@ -72,19 +68,15 @@ internal class GlassMenuMorph(
         override fun onViewDetachedFromWindow(v: View) = detachFlush()
     }
 
-    init {
-        start.roundOut(capsule.bounds)
-    }
-
-    /** Waits out the frame that first draws the glass, the slowest of all: a spring runs on the clock, and would jump it. */
+    /** Waits for the frame that first draws the glass: a spring runs on the clock, and would jump it. */
     fun open() {
         anchor.alpha = 0f
         attachFlush()
         update()
-        list.viewTreeObserver.registerFrameCommitCallback {
+        list.afterFirstFrame(BEGIN_WITHIN_MS) {
             if (closed == null) {
                 openTall.animateTo(1f)
-                list.postDelayed(spread, SPREAD_DELAY_MS)
+                openWide.animateTo(1f)
             }
         }
     }
@@ -105,7 +97,9 @@ internal class GlassMenuMorph(
     }
 
     private fun scheduleUpdate() {
-        if (!listening || !ValueAnimator.areAnimatorsEnabled() || !list.isAttachedToWindow) {
+        // Back in the control, it goes at once: a window that draws no more frames would leave it over the page for ever.
+        val back = closed != null && tall <= THRESHOLD && wide <= THRESHOLD
+        if (back || !listening || !ValueAnimator.areAnimatorsEnabled() || !list.isAttachedToWindow) {
             dirty = false
             update()
             return
@@ -122,8 +116,6 @@ internal class GlassMenuMorph(
     /** Immediately stops any running open/close springs and restores [anchor]'s original alpha. */
     fun cancelAndRestore() {
         closed = NOTHING
-        list.removeCallbacks(spread)
-        list.removeCallbacks(draw)
         openWide.cancel()
         openTall.cancel()
         closeWide.cancel()
@@ -135,11 +127,12 @@ internal class GlassMenuMorph(
     /** Back into the control, from wherever the shape has got to. */
     fun close(done: () -> Unit) {
         closed = done
-        list.removeCallbacks(spread)
         openWide.cancel()
         openTall.cancel()
-        closeWide.animateTo(NARROW)
-        list.postDelayed(draw, DRAW_DELAY_MS)
+        // Closed before its first frame, it never left the control and no spring would say it is back.
+        if (wide <= THRESHOLD && tall <= THRESHOLD) return finish()
+        closeWide.animateTo(0f)
+        closeTall.animateTo(0f)
     }
 
     /** The clip on the rows, which are themselves scaled: it is drawn back to the shape's size. */
@@ -161,16 +154,17 @@ internal class GlassMenuMorph(
         val away = wide.coerceIn(0f, 1f)
         val closing = closed != null
         val round = min(shape.width(), shape.height()) / 2f
-        corner = min(round + (radius - round) * away * away * away, round)
-        backdrop.setShape(shape, corner, capsule.takeIf { closing }, BLEND_DP * density)
+        corner = min(round + (radius - round) * away, round)
+        backdrop.setShape(shape, corner)
         val rise = if (closing) (away - ROWS_GONE) / (1f - ROWS_GONE) else (away - ROWS_FROM) / (1f - ROWS_FROM)
         rows.alpha = rise.coerceIn(0f, 1f)
         // Past 1 the width overshoots, and the rows ride the bounce with it.
         rows.scaleX = (1f + ROWS_GROWTH * (1f - wide)).coerceAtLeast(0.5f)
         rows.scaleY = rows.scaleX
         rows.invalidateOutline()
-        val left = BLUR_DP * density * (1f - away)
-        val effectiveBlur = if (left >= 1f) left else 0f
+        // In steps the eye does not see, and none for rows that do not show: each is a new layer.
+        val left = if (rows.alpha > 0f) BLUR_DP * density * (1f - away) else 0f
+        val effectiveBlur = (left / BLUR_STEP_PX).toInt() * BLUR_STEP_PX
         if (effectiveBlur != lastRowsBlur) {
             lastRowsBlur = effectiveBlur
             rows.setRenderEffect(if (effectiveBlur >= 1f) RenderEffect.createBlurEffect(effectiveBlur, effectiveBlur, Shader.TileMode.DECAL) else null)
@@ -179,14 +173,13 @@ internal class GlassMenuMorph(
             val back = (1f - tall / HANDOVER).coerceIn(0f, 1f)
             list.alpha = 1f - back
             anchor.alpha = shown * back
-            if (tall <= THRESHOLD) finish()
+            if (tall <= THRESHOLD && wide <= THRESHOLD) finish()
         }
     }
 
     private fun finish() {
         val done = closed ?: return
         closed = NOTHING
-        list.removeCallbacks(draw)
         closeWide.cancel()
         closeTall.cancel()
         detachFlush()
@@ -198,22 +191,20 @@ internal class GlassMenuMorph(
         val NOTHING = {}
         const val THRESHOLD = 0.002f
         const val BLUR_DP = 8f
-        const val BLEND_DP = 14f
-        const val ROWS_FROM = 0.2f
-        const val ROWS_GONE = 0.7f
-        const val ROWS_GROWTH = 0.6f
-        const val SPREAD_DELAY_MS = 16L
-        const val DRAW_DELAY_MS = 20L
-
-        /** How far past the control's own width the drop narrows as it closes. */
-        const val NARROW = -0.12f
+        const val BLUR_STEP_PX = 3f
+        const val ROWS_FROM = 0.15f
+        const val ROWS_GONE = 0.3f
+        const val ROWS_GROWTH = 0.3f
+        const val BEGIN_WITHIN_MS = 40L
 
         /** How much of the height is left when the control takes over from the glass. */
-        const val HANDOVER = 0.12f
-        val OPEN_TALL = DesignMotion.SpringToken(1600f, 0.92f)
-        val OPEN_WIDE = DesignMotion.SpringToken(1200f, 0.95f)
-        val CLOSE_WIDE = DesignMotion.SpringToken(1500f, 1f)
-        val CLOSE_TALL = DesignMotion.SpringToken(1100f, 1f)
+        const val HANDOVER = 0.2f
+        // Height ahead of width, both a little past their end: the drop stretches, then settles (docs/DESIGN.md §9.1).
+        val OPEN_TALL = SurfaceSpec.openAlong
+        val OPEN_WIDE = SurfaceSpec.openAcross
+        // Its width a little ahead going back, so it is the opening seen in reverse.
+        val CLOSE_WIDE = DesignMotion.SpringToken(900f, 1f)
+        val CLOSE_TALL = DesignMotion.SpringToken(760f, 1f)
         val WIDE = object : FloatPropertyCompat<GlassMenuMorph>("glassMenuWide") {
             override fun getValue(morph: GlassMenuMorph) = morph.wide
             override fun setValue(morph: GlassMenuMorph, value: Float) {

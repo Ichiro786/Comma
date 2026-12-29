@@ -26,6 +26,16 @@ class SessionCustodyTest {
         .put("phase", "signed_in").put("revision", revision).put("generation", generation)
         .put("session", JSONObject().put("sessionId", SESSION))
 
+    @Test fun aCredentialOfOneServerIsNeverUsedForAnother() {
+        val first = custody()
+        assertNotNull(first.identity())
+        // The same file, read for another server: nothing in it is this server's to send.
+        val other = SessionCustody(java.io.File(folder.root, "credentials.bin"), plain, "https://api.other.example")
+        assertNull(other.identity())
+        assertNull(other.current())
+        assertNull(other.acquire(SessionLease(first.audience, "any", 1, SESSION)))
+    }
+
     @Test fun theFirstCoreContinuesTheAppsAuthorityAndItsLeaseOpens() {
         val custody = custody()
         // Before any snapshot: the app's authority, from the start.

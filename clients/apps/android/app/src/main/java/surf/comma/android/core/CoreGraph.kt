@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import surf.comma.android.AppVersion
 import surf.comma.android.conversation.SyncDiagnostics
 import surf.comma.android.media.PickedLocalFiles
+import surf.comma.android.server.Servers
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -36,7 +37,7 @@ internal object CoreGraph {
     }
 
     /** Where the core's downloads are written: the only place the video player and the file provider take them from. */
-    fun downloads(context: Context) = File(context.noBackupFilesDir, "core-downloads")
+    fun downloads(context: Context) = File(Servers.noBackupFiles(context), "core-downloads")
 
     private fun create(
         context: Context,
@@ -46,7 +47,7 @@ internal object CoreGraph {
         networkFailure: (Throwable?, Int?) -> Unit,
         adoptEarlier: (SessionCustody) -> Unit,
     ): CoreRuntime {
-        val custody = SessionCustody(File(context.noBackupFilesDir, "credentials.bin"), sealer, baseUrl)
+        val custody = SessionCustody(File(Servers.noBackupFiles(context), "credentials.bin"), sealer, baseUrl)
         runCatching { adoptEarlier(custody) }
         val client = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -56,7 +57,7 @@ internal object CoreGraph {
             .apply { SyncDiagnostics.interceptor()?.let(::addNetworkInterceptor) }
             .build()
         // The core bounds the downloads itself and keeps an index of them: they are not a cache the system may clear.
-        val host = CoreHost(client, custody, File(context.noBackupFilesDir, "core"), google,
+        val host = CoreHost(client, custody, File(Servers.noBackupFiles(context), "core"), google,
             HostDownloads(downloads(context)), networkFailure = networkFailure,
             localFiles = PickedLocalFiles.host(context.contentResolver), appVersion = AppVersion.of(context).name,
             abuse = surf.comma.android.auth.AndroidAbuse(context, custody.audience))

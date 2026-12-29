@@ -964,7 +964,7 @@ defmodule CommaWeb.RouterTest do
     assert get_resp_header(conn, "access-control-allow-origin") == ["http://localhost:5173"]
 
     assert get_resp_header(conn, "access-control-allow-headers") == [
-             "authorization,content-type,if-none-match,range,x-comma-session-transport,x-comma-session-lifecycle-version,x-comma-expected-auth-session-id,x-comma-client,x-comma-client-capabilities,x-comma-app-via,x-comma-app-method,x-comma-app-version"
+             "authorization,content-type,if-match,if-none-match,range,x-comma-session-transport,x-comma-session-lifecycle-version,x-comma-expected-auth-session-id,x-comma-client,x-comma-client-capabilities,x-comma-app-via,x-comma-app-method,x-comma-app-version,x-whiteboard-conn-id"
            ]
 
     assert get_resp_header(conn, "access-control-allow-credentials") == ["true"]
@@ -5954,6 +5954,196 @@ defmodule CommaWeb.RouterTest do
       |> put_resp_content_type("application/json")
       |> send_resp(200, Jason.encode!(%{"data" => [%{"id" => "o3"}]}))
     end
+  end
+
+  test "a server with no Google app says Google Workspace is not set up, and uses its own app when it has one" do
+    previous =
+      Map.new(
+        [:default_oauth_apps, :oauth_redirect_uris, :google_workspace_scopes],
+        &{&1, SystemsRuntime.fetch_env(:salix_web, &1)}
+      )
+
+    on_exit(fn ->
+      Enum.each(previous, fn
+        {key, {:ok, value}} -> SystemsRuntime.put_env(:salix_web, key, value)
+        {key, :error} -> SystemsRuntime.delete_env(:salix_web, key)
+      end)
+    end)
+
+    {:ok, _} = SalixMCP.Builtins.seed_builtin_definitions()
+    login = email_login!("self-host-google@example.com")
+    token = login["token"]
+    workspace = create_ready_workspace!(login["user"])
+    base = "/v1/comma/workspaces/#{workspace["id"]}"
+
+    google = fn ->
+      :get
+      |> conn(base <> "/plugins")
+      |> user_auth(token)
+      |> call()
+      |> expect_json(200)
+      |> Map.fetch!("data")
+      |> Enum.find(&(&1["id"] == "google"))
+    end
+
+    assert %{"serverSetup" => "missing", "installed" => false} = google.()
+
+    SystemsRuntime.put_env(:salix_web, :default_oauth_apps, %{
+      "google" => %{"client_id" => "self-host-client", "client_secret" => "self-host-secret"}
+    })
+
+    SystemsRuntime.put_env(:salix_web, :oauth_redirect_uris, %{
+      "google" => "https://salix.example.com/v1/oauth/google/callback"
+    })
+
+    SystemsRuntime.put_env(:salix_web, :google_workspace_scopes, [
+      "https://www.googleapis.com/auth/calendar.readonly"
+    ])
+
+    refute Map.has_key?(google.(), "serverSetup")
+
+    :post
+    |> json_conn(base <> "/plugins/google/install", %{})
+    |> user_auth(token)
+    |> call()
+    |> expect_json(200)
+
+    %{"authorizationUrl" => url} =
+      :post
+      |> json_conn(base <> "/plugins/google/authorize", %{})
+      |> user_auth(token)
+      |> call()
+      |> expect_json(200)
+
+    query = URI.decode_query(URI.parse(url).query)
+    assert query["client_id"] == "self-host-client"
+    assert query["redirect_uri"] == "https://salix.example.com/v1/oauth/google/callback"
+    assert query["scope"] =~ "calendar.readonly"
+    refute query["scope"] =~ "gmail"
+    refute url =~ "self-host-secret"
+  end
+
+  test "a server with no GitHub app says GitHub is not set up, and uses its own app when it has one" do
+    previous =
+      Map.new(
+        [:default_oauth_apps, :oauth_redirect_uris],
+        &{&1, SystemsRuntime.fetch_env(:salix_web, &1)}
+      )
+
+    on_exit(fn ->
+      Enum.each(previous, fn
+        {key, {:ok, value}} -> SystemsRuntime.put_env(:salix_web, key, value)
+        {key, :error} -> SystemsRuntime.delete_env(:salix_web, key)
+      end)
+    end)
+
+    SystemsRuntime.delete_env(:salix_web, :default_oauth_apps)
+    {:ok, _} = SalixMCP.Builtins.seed_builtin_definitions()
+    login = email_login!("self-host-github@example.com")
+    token = login["token"]
+    workspace = create_ready_workspace!(login["user"])
+    base = "/v1/comma/workspaces/#{workspace["id"]}"
+
+    github = fn ->
+      :get
+      |> conn(base <> "/plugins")
+      |> user_auth(token)
+      |> call()
+      |> expect_json(200)
+      |> Map.fetch!("data")
+      |> Enum.find(&(&1["id"] == "github"))
+    end
+
+    assert %{"serverSetup" => "missing", "serverSetupNeeds" => "oauth_app", "installed" => false} =
+             github.()
+
+    # A plugin that only Composio connects says it needs that instead.
+    assert %{"serverSetupNeeds" => "composio"} =
+             :get
+             |> conn(base <> "/plugins")
+             |> user_auth(token)
+             |> call()
+             |> expect_json(200)
+             |> Map.fetch!("data")
+             |> Enum.find(&(&1["id"] == "dropbox"))
+
+    SystemsRuntime.put_env(:salix_web, :default_oauth_apps, %{
+      "github" => %{"client_id" => "self-host-github", "client_secret" => "self-host-secret"}
+    })
+
+    SystemsRuntime.put_env(:salix_web, :oauth_redirect_uris, %{
+      "github" => "https://salix.example.com/v1/oauth/github/callback"
+    })
+
+    refute Map.has_key?(github.(), "serverSetup")
+
+    :post
+    |> json_conn(base <> "/plugins/github/install", %{})
+    |> user_auth(token)
+    |> call()
+    |> expect_json(200)
+
+    %{"authorizationUrl" => url} =
+      :post
+      |> json_conn(base <> "/plugins/github/authorize", %{})
+      |> user_auth(token)
+      |> call()
+      |> expect_json(200)
+
+    query = URI.decode_query(URI.parse(url).query)
+    assert query["client_id"] == "self-host-github"
+    assert query["redirect_uri"] == "https://salix.example.com/v1/oauth/github/callback"
+    assert query["scope"] =~ "repo"
+    refute url =~ "self-host-secret"
+  end
+
+  test "without an instance model, adding a model profile is enough to have one" do
+    SalixStore.S3.delete(SalixStore.Keys.ctl_system_platform_models())
+    login = email_login!("no-instance-model@example.com")
+    token = login["token"]
+    # A Workspace is provisioned with no model at all.
+    workspace = create_ready_workspace!(login["user"])
+    base = "/v1/comma/workspaces/#{workspace["id"]}"
+
+    agent_models = fn ->
+      :get |> conn(base <> "/agent-models") |> user_auth(token) |> call() |> expect_json(200)
+    end
+
+    empty = agent_models.()
+    assert %{"unavailable" => "workspace_agent_model_unavailable"} = empty["agents"]["router"]
+    assert empty["agents"]["router"]["model"] == nil
+    assert empty["task_model"]["unavailable"] == "workspace_agent_model_unavailable"
+    assert is_binary(empty["agents"]["router"]["agent_id"])
+
+    profile =
+      :post
+      |> json_conn(base <> "/subscription-accounts", %{
+        "credential_kind" => "provider_api_key",
+        "source" => "custom",
+        "name" => "Mine",
+        "base_url" => "https://llm.example.com/v1",
+        "protocol" => "chat_completions",
+        "models" => ["my-model"],
+        "api_key" => "sk-mine-0123456789",
+        "headers" => %{"x-team" => "header-value-0123"},
+        "idempotency_key" => true
+      })
+      |> user_auth(token)
+      |> call()
+      |> expect_json(200)
+
+    assert %{"idempotency_key" => true, "header_names" => ["x-team"]} = profile
+    refute Jason.encode!(profile) =~ "sk-mine"
+    refute Jason.encode!(profile) =~ "header-value"
+
+    models = agent_models.()
+    refute Map.has_key?(models["agents"]["router"], "unavailable")
+
+    assert %{"kind" => "catalog", "model" => "my-model", "profile_id" => profile_id} =
+             models["agents"]["router"]["selection"]
+
+    assert profile_id == profile["id"]
+    assert %{"model" => "my-model"} = models["task_model"]["selection"]
   end
 
   test "members see the platform model only as Comma" do

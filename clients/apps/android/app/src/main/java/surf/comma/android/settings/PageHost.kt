@@ -11,6 +11,7 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 import surf.comma.android.R
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
+import surf.comma.android.ui.widget.BackPreview
 
 /** One screen of the settings stack. [key] restores the stack after the activity is recreated. */
 internal interface SettingsPage {
@@ -25,12 +26,13 @@ internal interface SettingsPage {
 /**
  * The stack of settings pages. A pushed page slides in from the right on the spatial spring and the
  * page below shifts a little the other way; the dimming between them fades with the dialog timings.
- * The system back gesture drags the top page with the finger and, when committed, hands the
- * finger's speed to the spring that takes it off screen. Popping the last page calls [onEmpty].
+ * The system back gesture shrinks and leans the top page as the finger goes ([BackPreview]) and, when committed, hands
+ * the finger's speed to the spring that takes it off screen. Popping the last page calls [onEmpty].
  */
 internal class PageHost(context: Context, private val onEmpty: () -> Unit) : FrameLayout(context) {
     private class Entry(val page: SettingsPage, val spring: DesignSpring<View>) {
         var onSettled: (() -> Unit)? = null
+        val preview = BackPreview(page.view)
     }
 
     private val entries = mutableListOf<Entry>()
@@ -171,9 +173,11 @@ internal class PageHost(context: Context, private val onEmpty: () -> Unit) : Fra
             lastProgress = progress
             lastProgressAt = now
             // Driven by the finger, not animated.
-            entry.page.view.translationX = progress * slideWidth
-            below(entry)?.takeIf(::moves)?.page?.view?.translationX = -PARALLAX * slideWidth * (1 - progress)
-            scrim.alpha = SCRIM_ALPHA * (1 - progress)
+            entry.preview.progressed(backEvent)
+            entry.page.view.translationX = entry.preview.lean
+            // The page below comes in a little under it, so what back leads to is seen before it is chosen.
+            below(entry)?.takeIf(::moves)?.page?.view?.translationX = -PARALLAX * slideWidth * (1 - entry.preview.shown * BACK_REVEAL)
+            scrim.alpha = SCRIM_ALPHA * (1 - entry.preview.shown * BACK_REVEAL)
         }
 
         override fun handleOnBackPressed() {
@@ -184,6 +188,7 @@ internal class PageHost(context: Context, private val onEmpty: () -> Unit) : Fra
 
         override fun handleOnBackCancelled() {
             val entry = entries.lastOrNull() ?: return
+            entry.preview.cancelled()
             entry.spring.animateTo(0f)
             below(entry)?.takeIf(::moves)?.spring?.animateTo(-PARALLAX * slideWidth)
             fadeScrim(SCRIM_ALPHA, entering = true)
@@ -289,6 +294,7 @@ internal class PageHost(context: Context, private val onEmpty: () -> Unit) : Fra
         updateBack()
         onStackChanged?.invoke()
         removeView(entry.page.view)
+        entry.preview.clear()
         release(entry.page)
         val top = entries.lastOrNull()
         if (top == null) {
@@ -342,6 +348,8 @@ internal class PageHost(context: Context, private val onEmpty: () -> Unit) : Fra
 
     private companion object {
         const val PARALLAX = 0.25f
+        /** How much of its own way in the page below has come at the end of the back preview. */
+        const val BACK_REVEAL = 0.35f
         const val SCRIM_ALPHA = 0.24f
         const val VELOCITY_WINDOW_MS = 100L
         /** Columns from a wide window that is not a phone on its side. */

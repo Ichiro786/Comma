@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -38,6 +39,9 @@ import surf.comma.android.settings.dp
 import surf.comma.android.settings.filledButton
 import surf.comma.android.settings.roundRect
 import surf.comma.android.settings.text
+import surf.comma.android.ui.widget.AgentCardSurface
+import surf.comma.android.ui.widget.CardStretch
+import surf.comma.android.ui.widget.comeIn
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.theme.DesignTypography.Level
 import kotlin.math.max
@@ -55,6 +59,9 @@ private val PROVIDER_NAMES = mapOf(
 private const val SECRET_PROVIDER = "secret"
 private const val CLI_PROVIDER = "cli"
 
+/** A new Task's prompt can be long: the card shows its start, and the Task sheet the whole of it. */
+private const val BODY_CHARS = 280
+
 /** Whose logo a request shows: a secret is named for its service (didi), so its alias picks the logo. */
 internal fun markKey(request: AgentRequest): String? = when {
     request.plugin != null -> request.plugin.brand ?: request.plugin.id
@@ -64,7 +71,7 @@ internal fun markKey(request: AgentRequest): String? = when {
 
 /** Whether the card's main button asks for what the person fills in, not for a page to open. */
 private fun AgentRequest.fills(): Boolean =
-    plugin == null && input != null && input.kind != AgentRequestInput.Kind.DEVICE && input.kind != AgentRequestInput.Kind.OPEN
+    isAccount && input != null && input.kind != AgentRequestInput.Kind.DEVICE && input.kind != AgentRequestInput.Kind.OPEN
 
 internal fun providerName(provider: String): String =
     PROVIDER_NAMES[provider] ?: provider.replaceFirstChar { it.uppercaseChar() }
@@ -81,9 +88,13 @@ internal fun agentRequestShown(request: AgentRequest, now: Long): AgentRequestSh
     AgentRequestStatus.PENDING ->
         if (request.expiresAt != null && now >= request.expiresAt) AgentRequestShown.EXPIRED else AgentRequestShown.OPEN
     AgentRequestStatus.COMPLETED -> when (request.outcome) {
-        AgentRequestOutcome.CONNECTED, AgentRequestOutcome.SHARED, AgentRequestOutcome.INSTALLED -> AgentRequestShown.CONNECTED
-        AgentRequestOutcome.DECLINED -> AgentRequestShown.DECLINED
-        null -> AgentRequestShown.FAILED
+        AgentRequestOutcome.CONNECTED, AgentRequestOutcome.SHARED, AgentRequestOutcome.INSTALLED,
+        AgentRequestOutcome.ALLOWED, AgentRequestOutcome.RETURNED, AgentRequestOutcome.CREATED,
+        -> AgentRequestShown.CONNECTED
+        AgentRequestOutcome.DECLINED, AgentRequestOutcome.DENIED -> AgentRequestShown.DECLINED
+        AgentRequestOutcome.CLOSED -> AgentRequestShown.CANCELLED
+        // A kind the app cannot read names no outcome it knows: it ended, and that is all there is to say.
+        null -> if (request.unknownType != null) AgentRequestShown.CANCELLED else AgentRequestShown.FAILED
     }
     AgentRequestStatus.EXPIRED -> AgentRequestShown.EXPIRED
     AgentRequestStatus.CANCELLED -> AgentRequestShown.CANCELLED
@@ -92,6 +103,9 @@ internal fun agentRequestShown(request: AgentRequest, now: Long): AgentRequestSh
 
 /** How sharing this device's position went: the core took it, or the card says why not. */
 internal enum class AgentLocationAnswer { TAKEN, DENIED, UNAVAILABLE, FAILED }
+
+/** How an allow or a deny went: sent, the person did not confirm it on this device, or the server refused it. */
+internal enum class AgentDecision { SENT, NOT_CONFIRMED, FAILED }
 
 /** What a request card does on the page that shows it. A page without one shows the card without its actions. */
 internal interface AgentRequestCardHost {
@@ -119,6 +133,15 @@ internal interface AgentRequestCardHost {
      * once the plugin is installed.
      */
     fun installPlugin(request: AgentRequest, done: (Boolean) -> Unit) = done(false)
+
+    /** Allows or denies a phone's consent. Allowing first confirms the person on this device. */
+    fun decide(request: AgentRequest, approved: Boolean, done: (AgentDecision) -> Unit) = done(AgentDecision.FAILED)
+
+    /** Opens the New task sheet on [request]'s draft; [done] says whether the Agent was told of the Task made. */
+    fun createTask(request: AgentRequest, done: (Boolean) -> Unit) = done(false)
+
+    /** Opens the conversation's remote browser; false when there is none to open. */
+    fun openBrowser(): Boolean = false
 
     /** Whether this phone is answering location request [requestId] by itself now: the card only says so. */
     fun answeringLocation(requestId: String): Boolean = false
@@ -242,12 +265,13 @@ internal class AgentRequestFillDialog(
         setTextColor(activity.color(R.color.token_text_primary))
         setHintTextColor(activity.color(R.color.token_text_placeholder))
         this.hint = hint
+        // Before the input type: made single-line after it, a secret field would show what is typed.
+        isSingleLine = true
         inputType = InputType.TYPE_CLASS_TEXT or
             (if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         // After the input type: a password type sets a monospace typeface of its own.
         DesignTypography.applyTo(this, Level.REGULAR)
         imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-        isSingleLine = true
         background = roundRect(activity.color(R.color.token_bg_quaternary), activity.dp(10).toFloat())
         setPadding(activity.dp(14), activity.dp(12), activity.dp(14), activity.dp(12))
     }
@@ -281,8 +305,40 @@ internal class AgentRequestStrings(private val context: Context) {
     /** What a secret is called: the Agent's words for it. */
     fun name(request: AgentRequest): String = request.label ?: request.alias ?: providerName(request.provider)
 
+    val allow: String = context.getString(R.string.chat_request_allow)
+    val deny: String = context.getString(R.string.chat_request_deny)
+    val createTask: String = context.getString(R.string.chat_request_task_create)
+    val openBrowser: String = context.getString(R.string.chat_request_browser_open)
+    val decideFailed: String = context.getString(R.string.chat_request_decide_failed)
+    val notConfirmed: String = context.getString(R.string.chat_request_not_confirmed)
+    val createFailed: String = context.getString(R.string.chat_request_task_failed)
+    val noBrowser: String = context.getString(R.string.chat_request_browser_unavailable)
+
+    /** What the card says under its title: the Agent's words where it gave some. */
+    fun body(request: AgentRequest): String = when {
+        request.unknownType != null -> context.getString(R.string.chat_request_unknown_body, request.unknownType.take(64))
+        request.phone != null -> context.getString(
+            if (request.phone.simulator) R.string.chat_request_simulator_body else R.string.chat_request_phone_body)
+        request.browser != null -> context.getString(R.string.chat_request_browser_body)
+        else -> listOfNotNull(
+            if (request.reason.length > BODY_CHARS) request.reason.take(BODY_CHARS).trimEnd() + "…" else request.reason.ifBlank { null },
+            // A sign-in ends at its deadline, so the card says when.
+            request.expiresAt?.takeIf { request.isAccount }?.let { context.getString(R.string.chat_request_until,
+                DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME)) },
+        ).joinToString("\n")
+    }
+
     fun title(request: AgentRequest): String =
-        if (request.plugin != null) context.getString(R.string.chat_request_plugin_title, request.plugin.name)
+        if (request.unknownType != null) context.getString(R.string.chat_request_unknown_title)
+        else if (request.phone != null) context.getString(R.string.chat_request_phone_title, request.phone.name)
+        else if (request.taskDraft != null)
+            request.taskDraft.title ?: context.getString(R.string.chat_request_task_title)
+        else if (request.browser != null) {
+            val site = request.browser.url?.let { Uri.parse(it).host }?.takeIf(String::isNotBlank)
+            if (site != null) context.getString(R.string.chat_request_browser_title_site, site)
+            else context.getString(R.string.chat_request_browser_title)
+        }
+        else if (request.plugin != null) context.getString(R.string.chat_request_plugin_title, request.plugin.name)
         else if (request.isLocation) context.getString(R.string.chat_request_location_title)
         else if (request.provider == CLI_PROVIDER) context.getString(R.string.chat_request_login_title, request.alias.orEmpty())
         else if (request.provider == SECRET_PROVIDER) context.getString(R.string.chat_request_fill_title, name(request))
@@ -291,18 +347,26 @@ internal class AgentRequestStrings(private val context: Context) {
     /** The receipt's line: how the request ended, and a note after it. */
     fun outcome(request: AgentRequest, shown: AgentRequestShown): String = when (shown) {
         AgentRequestShown.CONNECTED ->
-            if (request.plugin != null) context.getString(R.string.chat_request_plugin_added, request.plugin.name)
+            if (request.phone != null) context.getString(R.string.chat_request_allowed)
+            else if (request.taskDraft != null) context.getString(R.string.chat_request_task_created)
+            else if (request.browser != null) context.getString(R.string.chat_request_browser_returned)
+            else if (request.plugin != null) context.getString(R.string.chat_request_plugin_added, request.plugin.name)
             else if (request.isLocation) context.getString(R.string.chat_request_location_shared)
             else if (request.provider == SECRET_PROVIDER) context.getString(R.string.chat_request_saved)
             else if (request.provider == CLI_PROVIDER) context.getString(R.string.chat_request_logged_in)
             else context.getString(R.string.chat_request_connected, providerName(request.provider)) +
                 (request.account?.let { " · $it" } ?: "")
         AgentRequestShown.DECLINED ->
-            if (request.plugin != null) context.getString(R.string.chat_request_plugin_declined, request.plugin.name)
+            if (request.phone != null) context.getString(R.string.chat_request_denied)
+            else if (request.taskDraft != null) context.getString(R.string.chat_request_task_declined)
+            else if (request.plugin != null) context.getString(R.string.chat_request_plugin_declined, request.plugin.name)
             else if (request.isLocation) context.getString(R.string.chat_request_location_declined)
             else context.getString(R.string.chat_request_declined, providerName(request.provider))
         AgentRequestShown.EXPIRED -> expired
-        AgentRequestShown.CANCELLED -> cancelled
+        AgentRequestShown.CANCELLED ->
+            if (request.unknownType != null) context.getString(R.string.chat_request_unknown_ended)
+            else if (request.browser != null) context.getString(R.string.chat_request_browser_closed)
+            else cancelled
         AgentRequestShown.FAILED, AgentRequestShown.OPEN -> failed
     }
 }
@@ -333,8 +397,11 @@ internal class AgentRequestCardLayout(
         val mark = dp(MARK_DP)
         val column = width - headPad * 2 - mark - indicatorGap
         var text = prompt.height(strings.title(request), column)
-        if (request.reason.isNotBlank()) text += headGap + description.height(request.reason, column)
-        headPad + max(mark, text) + footTop + buttonH + footInset
+        val body = strings.body(request)
+        if (body.isNotBlank()) text += headGap + description.height(body, column)
+        // A kind the app cannot draw has nothing to press.
+        val foot = if (request.unknownType != null) headPad else footTop + buttonH + footInset
+        headPad + max(mark, text) + foot
     }
 
     fun receiptHeight(request: AgentRequest, shown: AgentRequestShown, width: Int): Int = with(style) {
@@ -399,37 +466,35 @@ internal class AgentRequestCardView(
     private val title = text(style.prompt, style.textPrimary)
     private val reason = text(style.description, style.textSecondary)
     private val note = text(style.note, style.textSecondary).apply { setPadding(style.noteSide, 0, style.noteSide, 0) }
-    val decline = context.filledButton(strings.decline, R.color.token_bg_quaternary, R.color.token_text_primary)
-    val authorize = context.filledButton(strings.authorize, R.color.token_bg_brand_solid, null)
+    val decline = context.filledButton(strings.decline, R.color.token_bg_quaternary, R.color.token_text_primary, pill = true)
+    val authorize = context.filledButton(strings.authorize, R.color.token_bg_brand_solid, null, pill = true)
     /** A location request's "only this time"; its main button always shares. */
-    val shareOnce = context.filledButton(strings.shareOnce, R.color.token_bg_quaternary, R.color.token_text_primary)
+    val shareOnce = context.filledButton(strings.shareOnce, R.color.token_bg_quaternary, R.color.token_text_primary, pill = true)
     private val declineFill = decline.background
+    private val head = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.TOP
+        setPadding(style.headPad, style.headPad, style.headPad, 0)
+        addView(mark, LinearLayout.LayoutParams(style.dp(MARK_DP), style.dp(MARK_DP)))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(title, matchWidth())
+            addView(reason, matchWidth().apply { topMargin = style.headGap })
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = style.indicatorGap })
+    }
+    private val footer = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(style.footInset, style.footTop, style.footInset, style.footInset)
+        addView(decline, LinearLayout.LayoutParams(0, style.buttonH, 1f))
+        addView(shareOnce, LinearLayout.LayoutParams(0, style.buttonH, 1f).apply { marginStart = style.buttonGap })
+        addView(authorize, LinearLayout.LayoutParams(0, style.buttonH, 2f).apply { marginStart = style.buttonGap })
+    }
     private val form = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply {
-            cornerRadius = style.cardRadius
-            setColor(style.cardFill)
-            setStroke(style.hairline, style.border)
-        }
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
-            setPadding(style.headPad, style.headPad, style.headPad, 0)
-            addView(mark, LinearLayout.LayoutParams(style.dp(MARK_DP), style.dp(MARK_DP)))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(title, matchWidth())
-                addView(reason, matchWidth().apply { topMargin = style.headGap })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = style.indicatorGap })
-        })
+        AgentCardSurface.on(this)
+        addView(head)
         addView(note, matchWidth().apply { topMargin = style.noteTop })
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(style.footInset, style.footTop, style.footInset, style.footInset)
-            addView(decline, LinearLayout.LayoutParams(0, style.buttonH, 1f))
-            addView(shareOnce, LinearLayout.LayoutParams(0, style.buttonH, 1f).apply { marginStart = style.buttonGap })
-            addView(authorize, LinearLayout.LayoutParams(0, style.buttonH, 2f).apply { marginStart = style.buttonGap })
-        })
+        addView(footer)
     }
 
     // ---- The receipt ----
@@ -443,7 +508,7 @@ internal class AgentRequestCardView(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.TOP
         setPadding(style.receiptPadStart, style.receiptPadV, style.receiptPadEnd, style.receiptPadV)
-        background = style.rowBackground(style.cardFill, style.receiptRadius, style.borderSecondary)
+        AgentCardSurface.on(this)
         addView(receiptIcon, LinearLayout.LayoutParams(style.receiptIcon, style.receiptIcon))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -453,6 +518,8 @@ internal class AgentRequestCardView(
     }
 
     private var item: PreparedChatMessage? = null
+    /** It closes into its receipt, and makes room for a line more, on the surfaces' spring. */
+    private val stretch = CardStretch(this)
     private var request: AgentRequest? = null
     private var declining = false
     private var declineFailed = false
@@ -462,6 +529,9 @@ internal class AgentRequestCardView(
     private var installFailed = false
     private var locating = false
     private var locationNote: String? = null
+    /** An allow, a deny, a create or an open is under way from this card, or how it did not go. */
+    private var acting = false
+    private var actionNote: String? = null
     // Not View.postDelayed, which holds its callbacks until the view is attached.
     private val clock = Handler(Looper.getMainLooper())
     private val tick = Runnable { render() }
@@ -477,6 +547,12 @@ internal class AgentRequestCardView(
             val current = request ?: return@setOnClickListener
             val host = hostOf() ?: return@setOnClickListener
             if (current.isLocation) return@setOnClickListener shareLocation(always = true)
+            if (current.phone != null) return@setOnClickListener decide(current, approved = true)
+            if (current.taskDraft != null) return@setOnClickListener createTask(current)
+            if (current.browser != null) {
+                actionNote = if (host.openBrowser()) null else strings.noBrowser
+                return@setOnClickListener render()
+            }
             if (current.plugin != null) {
                 if (installing) return@setOnClickListener
                 installing = true
@@ -510,7 +586,8 @@ internal class AgentRequestCardView(
         decline.setOnClickListener {
             val current = request ?: return@setOnClickListener
             val host = hostOf() ?: return@setOnClickListener
-            if (declining) return@setOnClickListener
+            if (declining || acting) return@setOnClickListener
+            if (current.phone != null) return@setOnClickListener decide(current, approved = false)
             declining = true
             declineFailed = false
             host.decline(current.id) { taken ->
@@ -520,6 +597,36 @@ internal class AgentRequestCardView(
             }
             render()
         }
+    }
+
+    private fun decide(current: AgentRequest, approved: Boolean) {
+        val host = hostOf() ?: return
+        if (acting) return
+        acting = true
+        actionNote = null
+        render()
+        host.decide(current, approved) { answer ->
+            if (request?.id != current.id) return@decide
+            acting = false
+            actionNote = when (answer) {
+                AgentDecision.SENT -> null
+                AgentDecision.NOT_CONFIRMED -> strings.notConfirmed
+                AgentDecision.FAILED -> strings.decideFailed
+            }
+            render()
+        }
+    }
+
+    private fun createTask(current: AgentRequest) {
+        val host = hostOf() ?: return
+        actionNote = null
+        // The sheet may be closed without a Task: the button stays ready.
+        host.createTask(current) { reported ->
+            if (request?.id != current.id) return@createTask
+            actionNote = if (reported) null else strings.createFailed
+            render()
+        }
+        render()
     }
 
     private fun shareLocation(always: Boolean) {
@@ -542,6 +649,7 @@ internal class AgentRequestCardView(
     }
 
     fun bind(item: PreparedChatMessage) {
+        if (this.item?.message?.id != item.message.id) stretch.reset()
         this.item = item
         show(decodeAgentRequest(item.message.cardPayload))
         requestLayout()
@@ -557,6 +665,8 @@ internal class AgentRequestCardView(
             installFailed = false
             locating = false
             locationNote = null
+            acting = false
+            actionNote = null
         }
         request = next
         render()
@@ -579,7 +689,16 @@ internal class AgentRequestCardView(
         val host = hostOf()
         val opened = host != null && current.id in host.opened
         title.text = strings.title(current)
-        if (current.isLocation) {
+        val glyph = when {
+            current.phone != null -> R.drawable.ic_device_phone
+            current.taskDraft != null -> R.drawable.ic_task_needs_review
+            current.browser != null || current.unknownType != null -> R.drawable.ic_settings_globe
+            else -> null
+        }
+        if (glyph != null) {
+            markGlyph.setImageResource(glyph)
+            markGlyph.setColorFilter(style.textPrimary)
+        } else if (current.isLocation) {
             markGlyph.setImageResource(R.drawable.ic_action_location)
             markGlyph.setColorFilter(style.textPrimary)
         } else if (current.provider == SECRET_PROVIDER && !ProviderMarks.hasArtwork(current.alias)) {
@@ -589,10 +708,12 @@ internal class AgentRequestCardView(
             markGlyph.clearColorFilter()
             markGlyph.setImageDrawable(ProviderMarks.drawable(context, markKey(current)))
         }
-        reason.text = current.reason
-        reason.isVisible = current.reason.isNotBlank()
+        val body = strings.body(current)
+        reason.text = body
+        reason.isVisible = body.isNotBlank()
         val answering = current.isLocation && host?.answeringLocation(current.id) == true
         val status = when {
+            actionNote != null -> actionNote
             declineFailed -> strings.declineFailed
             fillFailed -> strings.fillFailed
             installFailed -> strings.addFailed
@@ -604,11 +725,17 @@ internal class AgentRequestCardView(
             opened -> strings.waiting
             else -> null
         }
+        // What did not go is told in the colour of an error; what is only waited for is not.
+        val failed = actionNote != null || declineFailed || fillFailed || installFailed || (locationNote != null && !locating && !answering)
         note.text = status.orEmpty()
+        note.setTextColor(if (failed) style.errorText else style.textSecondary)
         note.isVisible = status != null
         // The deadline closes the card into its receipt.
         current.expiresAt?.let { clock.postDelayed(tick, it - at) }
         authorize.text = when {
+            current.phone != null -> strings.allow
+            current.taskDraft != null -> strings.createTask
+            current.browser != null -> strings.openBrowser
             current.plugin != null -> strings.addPlugin
             current.isLocation -> strings.shareAlways
             current.fills() -> strings.fill
@@ -618,8 +745,9 @@ internal class AgentRequestCardView(
             current.provider == SECRET_PROVIDER -> strings.openForm
             else -> strings.authorize
         }
-        authorize.isEnabled = host != null &&
-            (if (current.isLocation) !locating && !answering
+        authorize.isEnabled = host != null && !acting &&
+            (if (current.phone != null || current.taskDraft != null || current.browser != null) true
+            else if (current.isLocation) !locating && !answering
             else if (current.plugin != null) !installing
             else current.fills() || current.authorizationUrl != null)
         authorize.alpha = if (authorize.isEnabled) 1f else DISABLED_ALPHA
@@ -635,8 +763,14 @@ internal class AgentRequestCardView(
                 authorize.layoutParams = it
             }
         }
-        decline.isEnabled = host != null && !declining
+        decline.text = if (current.phone != null) strings.deny else strings.decline
+        decline.isEnabled = host != null && !declining && !acting
         decline.alpha = if (decline.isEnabled) 1f else DISABLED_ALPHA
+        // Control is handed back in the browser itself; there is nothing to decline.
+        decline.isVisible = current.browser == null
+        // A kind the app cannot draw has nothing to press.
+        footer.isVisible = current.unknownType == null
+        head.setPadding(style.headPad, style.headPad, style.headPad, if (footer.isVisible) 0 else style.headPad)
         receipt.visibility = GONE
         if (form.visibility != VISIBLE) {
             form.visibility = VISIBLE
@@ -668,8 +802,11 @@ internal class AgentRequestCardView(
         })
         receiptGlyph.setColorFilter(if (connected) style.onBrand else style.textTertiary)
         receipt.contentDescription = "${receiptTitle.text}\n${receiptOutcome.text}"
-        // The deadline passed on screen: the open card closes into its receipt.
-        if (wasOpen) requestLayout()
+        // It ended on screen: the open card closes into its receipt.
+        if (wasOpen) {
+            receipt.comeIn()
+            requestLayout()
+        }
     }
 
     /** The receipt's line when the card is closed, or null while it is open; for tests. */
@@ -702,19 +839,20 @@ internal class AgentRequestCardView(
         val top = current?.topMarginPx ?: 0
         val content = shown()
         if (content == null) {
+            stretch.reset()
             setMeasuredDimension(width, top)
             return
         }
         content.measure(MeasureSpec.makeMeasureSpec((width - side * 2).coerceAtLeast(0), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        setMeasuredDimension(width, top + content.measuredHeight)
+        setMeasuredDimension(width, top + stretch.follow(content.measuredHeight))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val content = shown() ?: return
         val left = item?.sideMarginPx ?: 0
         val top = item?.topMarginPx ?: 0
-        content.layout(left, top, left + content.measuredWidth, top + content.measuredHeight)
+        content.layout(left, top, left + content.measuredWidth, top + stretch.height)
     }
 
     private fun shown(): View? = when {

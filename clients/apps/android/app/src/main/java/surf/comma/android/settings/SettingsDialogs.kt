@@ -1,16 +1,17 @@
 package surf.comma.android.settings
 
-import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
+import android.graphics.RectF
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -30,28 +31,32 @@ import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.theme.SurfaceSpec
+import surf.comma.android.ui.widget.GlassBackdrop
+import surf.comma.android.ui.widget.GlassPage
+import surf.comma.android.ui.widget.SurfaceHost
+import surf.comma.android.ui.widget.SurfaceLight
+import surf.comma.android.ui.widget.SurfaceMotion
+import surf.comma.android.ui.widget.solidSurface
+import kotlin.math.abs
 
 /**
- * A centred card over a dimmed page. The dimming and the card's opacity use the dialog timings;
- * the card's scale uses the scale spring. Dismissing plays the exit before the window goes; when the keyboard is
- * up, the window also waits for the keyboard to finish going down, because removing the window cuts its animation off.
+ * A centred card over a dimmed page: the shared surface (docs/DESIGN.md §9.1). It stretches out of the middle and
+ * settles, gives way to a finger or the back gesture and goes when pulled far enough. Dismissing plays the exit
+ * before the dialog goes; when the keyboard is up, it also waits for the keyboard to finish going down, because
+ * removing its window cuts that animation off.
  */
-internal open class SettingsDialog(private val activity: Activity, keyboard: Boolean = false) {
-    // The app's translucent theme: transparent system bars with the right icon colours.
-    private val dialog = Dialog(activity, R.style.Theme_Comma_Settings)
+internal open class SettingsDialog(
+    private val activity: Activity,
+    keyboard: Boolean = false,
+    /** At the foot of the screen, where the thumb is, for a short choice about what is being touched. */
+    private val atFoot: Boolean = false,
+) {
     private val scrim = View(activity).apply { setBackgroundColor(activity.color(R.color.token_bg_overlay)); alpha = 0f }
-    protected val card = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        val radius = activity.dp(20).toFloat()
-        background = roundRect(activity.color(R.color.token_bg_primary), radius)
-        clipToRoundedBackground(radius)
-        setPadding(activity.dp(20), activity.dp(20), activity.dp(20), activity.dp(16))
-        isClickable = true
-        alpha = 0f
-    }
-    private val scaleX = DesignSpring(card, DynamicAnimation.SCALE_X, DesignMotion.springScale)
-    private val scaleY = DesignSpring(card, DynamicAnimation.SCALE_Y, DesignMotion.springScale)
-    private var fade: ValueAnimator? = null
+    private val radius = activity.dp(SurfaceSpec.DIALOG_RADIUS_DP.toInt()).toFloat()
+    protected val card: LinearLayout = Card()
+    private val motion = SurfaceMotion(card) { scrim.alpha = it * SCRIM_ALPHA }
+    private lateinit var light: SurfaceLight
     private var closing = false
     private val root: FrameLayout
     // The keyboard's state the window last reported: the target of a keyboard animation as soon as it starts.
@@ -60,18 +65,23 @@ internal open class SettingsDialog(private val activity: Activity, keyboard: Boo
     private val keyboardMoves = mutableSetOf<WindowInsetsAnimationCompat>()
     private var faded = false
     private var waitedLongEnough = false
+    private val host: SurfaceHost
 
     init {
         // The dimming covers the system bars too; only the card keeps clear of them and the keyboard.
         val content = FrameLayout(activity).apply {
-            addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply {
-                marginStart = activity.dp(24)
-                marginEnd = activity.dp(24)
+            clipChildren = false
+            clipToPadding = false
+            addView(card, FrameLayout.LayoutParams(-1, -2, if (atFoot) Gravity.BOTTOM else Gravity.CENTER).apply {
+                marginStart = activity.dp(if (atFoot) FOOT_MARGIN_DP else 24)
+                marginEnd = marginStart
+                bottomMargin = if (atFoot) activity.dp(FOOT_MARGIN_DP) else 0
             })
         }
         root = FrameLayout(activity).apply {
             addView(scrim, FrameLayout.LayoutParams(-1, -1))
             addView(content, FrameLayout.LayoutParams(-1, -1))
+            isClickable = true
             setOnClickListener { dismiss() }
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
@@ -91,79 +101,154 @@ internal open class SettingsDialog(private val activity: Activity, keyboard: Boo
                 if (keyboardMoves.remove(animation)) finishClosing()
             }
         })
-        dialog.setContentView(root)
-        dialog.window?.apply {
-            statusBarColor = Color.TRANSPARENT
-            navigationBarColor = Color.TRANSPARENT
-            val light = !surf.comma.android.ui.AppearanceStore.isNight(activity)
-            androidx.core.view.WindowCompat.getInsetsController(this, decorView).apply {
-                isAppearanceLightStatusBars = light
-                isAppearanceLightNavigationBars = light
-            }
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            setWindowAnimations(0)
-            setDimAmount(0f)
-            setDecorFitsSystemWindows(false)
-            // [keyboard]: a dialog built around a text field opens with the keyboard up.
-            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
-                if (keyboard) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else 0)
-        }
-        dialog.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) { dismiss(); true } else false
-        }
-        dialog.setOnShowListener { animate(entering = true) }
-        // Signing out can finish the activity while the exit is still playing; the window goes with it.
-        (activity as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-            override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) {
-                fade?.cancel()
-                if (dialog.isShowing) dialog.dismiss()
-            }
-        })
+        host = SurfaceHost(activity, root, object : SurfaceHost.Back {
+            override fun progressed(progress: Float, edge: Int) = motion.backProgressed(progress, edge)
+            override fun cancelled() = motion.backCancelled()
+            override fun invoked() = dismiss()
+        }, keyboard)
+        host.onShown = ::enter
+        host.onDestroyed = motion::cancel
+        light = card.solidSurface(radius)
     }
 
     fun show() {
-        if (!activity.isFinishing) dialog.show()
+        if (host.inPage) page = GlassPage.of(activity.window.decorView)
+        host.show()
     }
 
-    fun dismiss() {
-        if (closing || !dialog.isShowing) return
+    /** The page under the dialog, as it was before the dialog came. */
+    private var page: GlassPage? = null
+
+    fun dismiss() = dismiss(0f)
+
+    private fun dismiss(velocity: Float) {
+        if (closing || !host.isShowing) return
         closing = true
         onClosing()
         // The keyboard may never report going down (another window took it, or no animation ran): close anyway.
         root.postDelayed({ waitedLongEnough = true; finishClosing() }, KEYBOARD_EXIT_LIMIT_MS)
-        animate(entering = false)
+        motion.close(velocity) { faded = true; finishClosing() }
     }
 
-    /** The window goes once the exit has played and the keyboard is down and still. */
+    /** The dialog goes once the exit has played and the keyboard is down and still. */
     private fun finishClosing() {
         val keyboardDown = !keyboardUp && keyboardMoves.isEmpty()
-        if (closing && faded && (keyboardDown || waitedLongEnough) && dialog.isShowing) dialog.dismiss()
+        if (closing && faded && (host.inPage || keyboardDown || waitedLongEnough) && host.isShowing) host.remove()
     }
 
     protected open fun onClosing() {}
 
-    private fun animate(entering: Boolean) {
-        fade?.cancel()
-        val from = if (entering) 0f else card.alpha
-        fade = ValueAnimator.ofFloat(from, if (entering) 1f else 0f).apply {
-            duration = DesignMotion.durationMillis(if (entering) DesignMotion.dialogEnter else DesignMotion.dialogExit)
-            interpolator = if (entering) DesignMotion.smoothOut else DesignMotion.softInOut
-            addUpdateListener {
-                val value = it.animatedValue as Float
-                card.alpha = value
-                scrim.alpha = value * SCRIM_ALPHA
+    private fun enter() {
+        if (closing) return
+        if (host.inPage) glaze()
+        motion.open(card.width / 2f, if (atFoot) card.height.toFloat() else card.height / 2f)
+    }
+
+    /** The page's glass in place of the solid surface; a card that later grows keeps it, over its new size. */
+    private fun glaze() {
+        val page = page ?: return
+        fun lay() {
+            if (card.width == 0 || card.height == 0 || !card.isAttachedToWindow) return
+            val at = IntArray(2).also { place(card, it) }
+            val bounds = RectF(at[0].toFloat(), at[1].toFloat(), (at[0] + card.width).toFloat(), (at[1] + card.height).toFloat())
+            card.background = GlassBackdrop(activity, page, bounds, radius)
+        }
+        lay()
+        card.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (l != ol || t != ot || r != or || b != ob) card.post(::lay) }
+    }
+
+    /** Where [view] rests in the window, whatever its motion has done to it. */
+    private fun place(view: View, out: IntArray) {
+        var x = 0
+        var y = 0
+        var at: View? = view
+        while (at != null && at !== activity.window.decorView) { x += at.left; y += at.top; at = at.parent as? View }
+        out[0] = x
+        out[1] = y
+    }
+
+    /** The card: a drag on it that its content does not want moves it, and a long enough one sends it away. */
+    private inner class Card : LinearLayout(activity) {
+        private val slop = ViewConfiguration.get(activity).scaledTouchSlop
+        private var downX = 0f
+        private var downY = 0f
+        private var dragging = false
+        private var velocity: VelocityTracker? = null
+
+        init {
+            orientation = VERTICAL
+            setPadding(activity.dp(20), activity.dp(20), activity.dp(20), activity.dp(16))
+            isClickable = true
+            alpha = 0f
+        }
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            light.follow(event)
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                downX = event.rawX
+                downY = event.rawY
+                dragging = false
+                velocity?.recycle()
+                velocity = VelocityTracker.obtain()
             }
-            if (!entering) doOnEnd { faded = true; finishClosing() }
-            start()
+            // The card moves under the finger, so the finger is read on the screen.
+            val moved = MotionEvent.obtain(event).apply { setLocation(event.rawX, event.rawY) }
+            velocity?.addMovement(moved)
+            moved.recycle()
+            return super.dispatchTouchEvent(event)
         }
-        if (entering) {
-            card.scaleX = ENTER_SCALE
-            card.scaleY = ENTER_SCALE
+
+        override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_MOVE && passed(event) && !contentScrolls(event)) dragging = true
+            return dragging
         }
-        val target = if (entering) 1f else ENTER_SCALE
-        scaleX.animateTo(target)
-        scaleY.animateTo(target)
+
+        @SuppressLint("ClickableViewAccessibility") // A drag, never a click: the card has none.
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    if (!dragging && passed(event)) dragging = true
+                    if (dragging) motion.drag(event.rawX - downX, event.rawY - downY)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    velocity?.computeCurrentVelocity(1000)
+                    val vx = velocity?.xVelocity ?: 0f
+                    val vy = velocity?.yVelocity ?: 0f
+                    velocity?.recycle()
+                    velocity = null
+                    if (dragging && motion.release(vx, vy)) dismiss(vy)
+                    dragging = false
+                }
+            }
+            return true
+        }
+
+        private fun passed(event: MotionEvent) =
+            abs(event.rawY - downY) > slop && abs(event.rawY - downY) > abs(event.rawX - downX)
+
+        /** Whether what is under the finger still scrolls that way, or is a field whose text is being selected. */
+        private fun contentScrolls(event: MotionEvent): Boolean {
+            val way = if (event.rawY > downY) -1 else 1
+            fun any(view: View): Boolean {
+                val at = IntArray(2).also(view::getLocationOnScreen)
+                val inside = downX >= at[0] && downX < at[0] + view.width && downY >= at[1] && downY < at[1] + view.height
+                return inside && (view is EditText || view.canScrollVertically(way) ||
+                    (view as? ViewGroup)?.let { group -> (0 until group.childCount).any { any(group.getChildAt(it)) } } == true)
+            }
+            return (0 until childCount).any { any(getChildAt(it)) }
+        }
+    }
+
+    /** The short line that says the card can be dragged. */
+    protected fun grabber() {
+        card.setPadding(card.paddingLeft, activity.dp(8), card.paddingRight, card.paddingBottom)
+        card.addView(View(activity).apply {
+            background = roundRect(activity.color(R.color.token_border_primary), activity.dp(2).toFloat())
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(activity.dp(36), activity.dp(4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = activity.dp(8)
+        })
     }
 
     protected fun title(text: CharSequence) = activity.text(Level.LARGE, R.color.token_text_primary, DesignFonts.semibold).apply {
@@ -192,13 +277,9 @@ internal open class SettingsDialog(private val activity: Activity, keyboard: Boo
 
     protected fun button(label: CharSequence, fill: Int, textColor: Int?): TextView = activity.filledButton(label, fill, textColor)
 
-    private fun ValueAnimator.doOnEnd(action: () -> Unit) = addListener(object : android.animation.AnimatorListenerAdapter() {
-        override fun onAnimationEnd(animation: android.animation.Animator) = action()
-    })
-
     private companion object {
         const val SCRIM_ALPHA = 0.4f
-        const val ENTER_SCALE = 0.96f
+        const val FOOT_MARGIN_DP = 12
         /** Longer than the system keyboard hide animation, which the window waits for. */
         const val KEYBOARD_EXIT_LIMIT_MS = 500L
     }

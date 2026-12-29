@@ -1385,9 +1385,16 @@ defmodule SalixWeb.OAuthFlow do
   end
 
   # Willow's oauthCallbackURL: public API origin + /v1/oauth/{provider}/callback.
+  # A deployment whose provider app has another redirect URI configures it.
   defp callback_url(provider) do
-    String.trim_trailing(SalixWeb.Application.public_base_url(), "/") <>
-      "/v1/oauth/#{provider}/callback"
+    case SystemsRuntime.get_env(:salix_web, :oauth_redirect_uris, %{})[provider] do
+      uri when is_binary(uri) and uri != "" ->
+        uri
+
+      _ ->
+        String.trim_trailing(SalixWeb.Application.public_base_url(), "/") <>
+          "/v1/oauth/#{provider}/callback"
+    end
   end
 
   defp normalize_provider(provider),

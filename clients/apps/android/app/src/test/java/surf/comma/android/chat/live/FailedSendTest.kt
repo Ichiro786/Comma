@@ -32,6 +32,8 @@ import surf.comma.android.chat.render.PreparedChatMessage
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FailedSendTest {
+    @get:org.junit.Rule val solid = surf.comma.android.ui.widget.SolidSurfaces()
+
     private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
     private val density = activity.resources.displayMetrics.density
 
@@ -131,8 +133,10 @@ class FailedSendTest {
         assertEquals(activity.getString(R.string.chat_retry), dialog.findViewById<android.widget.TextView>(R.id.failed_send_retry).text.toString())
         assertEquals(activity.getString(R.string.chat_delete), dialog.findViewById<android.widget.TextView>(R.id.failed_send_delete).text.toString())
         dialog.findViewById<View>(R.id.failed_send_retry).performClick()
+        ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
         assertFalse(dialog.isShowing)
         FailedSendSheet(activity) { choices += it }.show()
+        ShadowLooper.idleMainLooper()
         ShadowDialog.getLatestDialog().findViewById<View>(R.id.failed_send_delete).performClick()
         assertEquals(listOf(FailedSendChoice.RETRY, FailedSendChoice.DELETE), choices)
     }

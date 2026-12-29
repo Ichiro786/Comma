@@ -30,6 +30,7 @@ import surf.comma.android.home.HomePage
 import surf.comma.android.inbox.InboxPage
 import surf.comma.android.inbox.InboxProjection
 import surf.comma.android.notify.ReplyNotifications
+import surf.comma.android.performance.FrameScene
 import surf.comma.android.settings.RootPage
 import surf.comma.android.settings.SettingsGraph
 import surf.comma.android.settings.SettingsHost
@@ -121,7 +122,12 @@ class AppShell(
     private var barThickness = 0
     /** Back folds the tab bar's open menu away before anything under it. */
     private val menuBack = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = tabBar.closeMenu()
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) = tabBar.menuBackProgressed(backEvent.progress)
+        override fun handleOnBackCancelled() = tabBar.menuBackEnded()
+        override fun handleOnBackPressed() {
+            tabBar.menuBackEnded()
+            tabBar.closeMenu()
+        }
     }
 
     init {
@@ -172,6 +178,7 @@ class AppShell(
         // As on iOS, a Task's card in the router chat opens the Task in the dock, over the chat.
         router.onOpenTaskCard = { id, summary -> store.openTask(id, summary?.groupId ?: router.referencedTaskGroup(id)) }
         router.onOpenBrowser = ::openRouterBrowser
+        router.onCreateTask = ::createRequestedTask
         router.onOpenThreadTask = { id, group -> store.openTask(id, group) }
         // A thread page over the main chat reads that thread; the main chat's read position waits until it goes.
         router.onThreadsShown = { syncRouterRead() }
@@ -341,6 +348,7 @@ class AppShell(
 
     private fun showTab(next: AppTab) {
         tab = next
+        FrameScene.page(FrameScene.valueOf(next.name))
         tabBar.select(next)
         home.isVisible = next == AppTab.HOME
         inboxTab.host.isVisible = next == AppTab.INBOX
@@ -542,7 +550,7 @@ class AppShell(
         val layer = SearchLayer(this) {
             val current = search ?: return@SearchLayer
             search = null
-            card.removeView(current)
+            current.leave { card.removeView(current) }
         }
         search = layer
         card.addView(layer, card.indexOfChild(routerLayer), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
@@ -654,6 +662,15 @@ class AppShell(
         showTab(AppTab.SETTINGS)
         settings.host.popToRoot()
         settings.openFromList(surf.comma.android.settings.desktop.PluginsPage(settings))
+    }
+
+    /** The New task sheet on the Router's draft; the card hears the Task made and reports it. */
+    private fun createRequestedTask(prompt: String, created: (String) -> Unit) {
+        val calls = store.workspaceCalls() ?: return
+        surf.comma.android.tasks.coding.NewTaskSheet(activity, calls, prompt) { id ->
+            created(id)
+            store.openTask(id)
+        }.show()
     }
 
     /** The router chat's own remote browser: the browser of the participant working in the router conversation. */

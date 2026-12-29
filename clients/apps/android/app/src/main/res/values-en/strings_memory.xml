@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memory_title">Memory</string>
+    <string name="memory_use">Use memory</string>
+    <string name="memory_off_by_org">Your organization has turned memory off.</string>
+    <string name="memory_search">Search memory</string>
+    <string name="memory_list">Remembered</string>
+    <string name="memory_footer">Comma keeps these between conversations.</string>
+    <string name="memory_empty">Nothing is remembered yet.</string>
+    <string name="memory_no_match">No memory matches.</string>
+    <string name="memory_add">Add a memory</string>
+    <string name="memory_edit">Edit</string>
+    <string name="memory_pin">Pin</string>
+    <string name="memory_unpin">Unpin</string>
+    <string name="memory_pinned">Pinned</string>
+    <string name="memory_forget">Forget</string>
+    <string name="memory_forget_title">Forget this memory?</string>
+    <string name="memory_forget_all">Forget everything</string>
+    <string name="memory_forget_all_message">All memories are deleted. This cannot be undone.</string>
+    <string name="memory_from_you">You added it</string>
+    <string name="memory_from_chat">Noted from a conversation</string>
+    <string name="memory_hint">What should Comma remember?</string>
+    <string name="memory_save">Save</string>
+</resources>

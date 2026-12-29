@@ -17,13 +17,19 @@ The first build downloads public toolchains and dependencies. Allow enough disk 
 
 1. Install Docker Engine and Compose v2.24 or later.
 2. Copy `.env.example` to `.env` at the repository root.
-3. Set your model endpoint, protocol, model name, and key in `.env`.
+3. Optional: set an instance model (endpoint, protocol, model name, and key) in `.env`.
 4. Run `docker compose up -d --build`.
 5. Open `http://localhost:8080`.
 6. Request an email login code.
 7. Read the code at `http://localhost:8025` and complete login.
 
-Without an instance model key, configure your own provider account and model in Settings before chat.
+An instance model key is not necessary. With no `COMMA_LLM_API_KEY`, the instance has no model.
+Workspaces are still created. Each person adds a model profile in Settings > Model & API before chat.
+
+A profile can use any OpenAI-compatible endpoint with a public `https` address. Choose Custom, then enter the base URL, the model ID
+and the API key. Use Test connection to see the provider's answer. Turn on Send Idempotency-Key for a provider that charges each
+request: each request then gets a new key, and Comma does not retry it. The Quotum choice fills these fields except the key.
+Enter the key only in this form. Do not put it in `.env` or in server configuration.
 Provider calls use your account and can incur provider charges.
 Each new self-hosted Workspace gets the unlimited-metered entitlement.
 Comma records usage without Stripe or Comma credit purchases. Authorization and interaction budgets still apply.
@@ -53,6 +59,18 @@ pnpm --dir clients exec playwright test --config packages/app/e2e/selfhost.playw
 docker compose -p comma-smoke -f compose.yaml -f selfhost/compose.test.yaml down
 python3 -m unittest discover -s selfhost
 ```
+
+To check an instance that has no model key and no Google app, start a new project without the test override.
+Then run the browser test below. It adds a profile with a dummy key and sends nothing to the provider.
+
+```sh
+echo COMMA_OWNER_EMAIL=selfhost-owner@example.com > .env
+docker compose -p comma-nokey up -d --build
+COMMA_SELFHOST_NO_KEY=true pnpm --dir clients exec playwright test --config packages/app/e2e/selfhost.playwright.config.ts
+docker compose -p comma-nokey down -v
+```
+
+Use a separate checkout for this test. It replaces `.env`, and `down -v` deletes the volumes of the `comma-nokey` project.
 
 ### Public access
 
@@ -99,11 +117,118 @@ The Web build reads `COMMA_API_URL`. Rebuild it after a domain change.
 The served `/source.tar.gz` contains the source for that Web image build.
 Keep that download available when you serve modified versions.
 
+### Sign in with Google
+
+1. In Google Cloud, create an OAuth client of type "Web application". Add your Web and Admin origins as authorized JavaScript origins.
+2. For Android, create an OAuth client of type "Android" with the app package name and signing SHA-1.
+3. Set `COMMA_GOOGLE_WEB_CLIENT_ID` to the web client id.
+4. For Android, set `COMMA_GOOGLE_ANDROID_CLIENT_IDS` to the Android client ids, separated by commas.
+
+The web client id is necessary for Android sign-in.
+
+### GitHub plugin
+
+The plugin connects a member's GitHub account with your own GitHub OAuth App.
+
+1. In GitHub, open Settings > Developer settings > OAuth Apps, then select "New OAuth App".
+2. Set the application name, for example `Comma`.
+3. Set "Homepage URL" to your `COMMA_PUBLIC_URL`, for example `https://comma.example.com`.
+4. Set "Authorization callback URL" to your `COMMA_SALIX_URL` followed by `/v1/oauth/github/callback`.
+   For example: `https://salix.example.com/v1/oauth/github/callback`.
+5. Register the application. Then generate a client secret.
+6. Set `COMMA_GITHUB_PLUGIN_CLIENT_ID` and `COMMA_GITHUB_PLUGIN_CLIENT_SECRET` in `.env`, then recreate the services.
+   Keep the client secret in `.env` only.
+
+The plugin asks for the `repo`, `read:org`, `read:user`, and `user:email` scopes.
+An organization that restricts OAuth Apps must approve this one before the plugin can read its repositories.
+`COMMA_GITHUB_PLUGIN_REDIRECT_URI` replaces the callback only if your proxy sends that URL to Salix port 4000.
+
+Without these values, Plugins shows that GitHub is not set up on the server.
+
+### Google Workspace plugin
+
+The plugin connects a member's Gmail, Drive, and Calendar with your own Google OAuth client.
+
+1. In [Google Cloud](https://console.cloud.google.com/), select your project.
+2. In APIs & Services > Library, enable Gmail API, Google Drive API, Google Calendar API, Google Docs API, and Google Chat API.
+3. In APIs & Services > OAuth consent screen, add these scopes:
+   - `https://www.googleapis.com/auth/gmail.readonly`
+   - `https://www.googleapis.com/auth/drive.readonly` (this also reads Docs)
+   - `https://www.googleapis.com/auth/calendar.readonly`
+   - `https://www.googleapis.com/auth/chat.messages.readonly`
+4. While the consent screen is in "Testing", add your account as a test user.
+   Google ends the connection after 7 days in "Testing". Connect again, or publish the app.
+5. In APIs & Services > Credentials, open a "Web application" OAuth client.
+   Add this authorized redirect URI: your `COMMA_SALIX_URL` followed by `/v1/oauth/google/callback`.
+   For example: `https://salix.example.com/v1/oauth/google/callback`.
+6. Set `COMMA_GOOGLE_PLUGIN_CLIENT_ID` and `COMMA_GOOGLE_PLUGIN_CLIENT_SECRET` in `.env`, then recreate the services.
+
+The redirect goes to the Salix origin, not to the Comma API origin.
+`COMMA_GOOGLE_PLUGIN_REDIRECT_URI` replaces it only if your proxy sends that URL to Salix port 4000.
+`COMMA_GOOGLE_PLUGIN_SCOPES` replaces the scope list. For a personal Google account, you can remove the Chat scope.
+The Google Workspace search tools use Google's Workspace MCP server, a Developer Preview. They need an enrolled Google Cloud project.
+The connection itself does not need the preview.
+
+Without these values, Plugins shows that Google Workspace is not set up on the server.
+
+### Other plugins
+
+Outlook, Dropbox, Canva, and HubSpot connect through [Composio](https://composio.dev/) only.
+Plugins shows that they are not set up on the server until Composio has a project API key.
+These settings are stored in the database, so they have no `.env` variable.
+
+1. In Composio, create a project and copy its API key.
+2. On the server, print the admin token:
+
+   ```sh
+   docker compose run --rm --no-deps --entrypoint python configure \
+     -c 'import json; print(json.load(open("/config/config.json"))["web"]["api_token"])'
+   ```
+
+3. Open your `COMMA_SALIX_URL` followed by `/dash/composio`. Sign in with the admin token. Keep the token private.
+4. Under the default settings, enter the API key and save.
+
+Slack and X connect with an OAuth app. You can add one for the whole server at your `COMMA_SALIX_URL` followed by `/dash/oauth`.
+Set the callback of that app to your `COMMA_SALIX_URL` followed by `/v1/oauth/slack/callback` or `/v1/oauth/x/callback`.
+X also connects with an API key that each member enters.
+
+Linear, Notion, PostHog, and Stripe need no server setting.
+
+### Enrolled computers
+
+An enrolled computer runs coding agents on its own sign-ins, such as Antigravity CLI (`agy`).
+The install command supports macOS on Apple silicon and Linux on x86-64 or ARM64. It does not support Windows.
+
+`COMMA_API_URL` and `COMMA_SALIX_URL` must be HTTPS origins that the computer can reach, and the proxy must pass WebSocket connections.
+The computer also needs outbound HTTPS to the release host and to the relays.
+
+1. In the Android app, open Settings > Models > Google. Tap "Get the command to add a computer", then "Copy command".
+   On Web, add a computer in the device settings. The command works one time, for one hour.
+2. Run the command on the computer.
+3. Install [Antigravity CLI](https://antigravity.google/docs) on that computer. Run `agy` there and sign in.
+4. Let your workspace use that sign-in. In the Android app, tap "Use this computer's sign-in" on the computer's row.
+   Or ask Comma to run a Task on that computer with Antigravity CLI, then approve the question card.
+
+One computer gives one Antigravity account. For a second account, enroll a second computer.
+
+| Variable                                                                  | Default                                                 |
+| ------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `COMMA_STATION_ORIGIN`                                                    | `COMMA_API_URL`. The install command downloads from it. |
+| `COMMA_STATION_RELEASE_MANIFEST_URL`, or `COMMA_STATION_RELEASE_MANIFEST` | The public upstream release at `cue-release.afk.surf`.  |
+| `COMMA_STATION_RELEASE_BASE_URL`                                          | The same release host, for the bundles and Node.        |
+| `COMMA_STATION_RELAY_URLS`                                                | The public iroh relays of n0.                           |
+
+The default release follows the upstream main branch, so it can be newer than this server.
+To use your own release, build the bundles with `systems/station/scripts/bundle.sh`, serve them over HTTPS, and set the release variables.
+
+The Linux compute host command in the device settings is a different path. It needs the Agent VMM host runtime,
+which this stack does not build, so it does not work on a self-hosted server.
+
 ### Features and external accounts
 
 Internal agents, tasks, object storage, search, and subscription-account storage run in this stack.
 Supply provider credentials for real model calls and any enabled external integrations.
-To run commands on your own machine, enroll its Connector through the device setup.
+To run commands on your own machine, [enroll it](#enrolled-computers).
 Cloud VMs are off by default for new self-hosted Workspaces. New Group cloud compute needs Cloudflare configuration.
 Meetings and Agent VMM host provisioning need their separately distributed runtimes.
 The default stack does not build the private `meetnative` source or bundle an ARM-only VMM image.

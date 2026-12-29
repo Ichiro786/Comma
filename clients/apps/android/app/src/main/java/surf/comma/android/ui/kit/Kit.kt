@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +23,7 @@ import androidx.annotation.DrawableRes
 import androidx.core.view.isVisible
 import androidx.dynamicanimation.animation.DynamicAnimation
 import surf.comma.android.R
+import surf.comma.android.ui.theme.SurfaceTick
 import surf.comma.android.ui.widget.GlassPress
 import surf.comma.android.ui.widget.glassControl
 import surf.comma.android.ui.theme.DesignFonts
@@ -157,7 +157,7 @@ private fun View.fillPress(@ColorRes pressed: Int, radius: Float): (View, Motion
     }
 }
 
-fun View.selectionTick() = performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+fun View.selectionTick() = SurfaceTick.SELECT.on(this)
 
 /**
  * The capsule the empty states and footers offer their way out with (iOS compact button): grey, or white on the brand

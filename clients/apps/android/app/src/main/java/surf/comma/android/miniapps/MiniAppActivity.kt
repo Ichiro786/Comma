@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,6 +46,7 @@ import surf.comma.android.ui.kit.glyph
 import surf.comma.android.ui.kit.tactile
 import surf.comma.android.ui.theme.DesignFonts
 import surf.comma.android.ui.theme.DesignTypography.Level
+import surf.comma.android.ui.widget.BackPreview
 import java.io.File
 
 /**
@@ -120,6 +122,10 @@ class MiniAppActivity : ComponentActivity() {
         buildViews()
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            private val preview = BackPreview(root)
+
+            override fun handleOnBackProgressed(backEvent: BackEventCompat) = preview.progressed(backEvent)
+            override fun handleOnBackCancelled() = preview.cancelled()
             override fun handleOnBackPressed() = suspendAndLeave()
         })
         target.conversationId?.let { conversation ->

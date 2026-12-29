@@ -8,6 +8,8 @@
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowBackground">@color/canvas_grey</item>
         <item name="android:forceDarkAllowed">false</item>
+        <!-- Text cursors, handles and selection follow the app's accent. -->
+        <item name="android:colorAccent">@color/token_bg_brand_solid</item>
     </style>
 
     <!-- Task list and task detail pages. -->
@@ -43,5 +45,12 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
+    <!-- The system's date and time pickers. -->
+    <style name="Theme.Comma.Picker" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/picker_dialog</item>
+        <item name="android:colorAccent">@color/token_bg_brand_solid</item>
+        <item name="android:colorControlActivated">@color/token_bg_brand_solid</item>
     </style>
 </resources>

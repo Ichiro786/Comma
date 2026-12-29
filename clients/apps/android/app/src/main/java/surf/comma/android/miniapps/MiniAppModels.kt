@@ -98,22 +98,9 @@ data class MiniAppCardValue(val appId: String, val version: Int, val name: Strin
 
 /** Public links (`/a/<token>`), which open the Shared app page. The token goes only to the core. */
 object MiniAppLinks {
-    private const val PROD = "app.comma.surf"
-    private const val STAGING = "app-staging.comma.surf"
-
-    /** The web origin's host that belongs to [apiOrigin]; null for a development backend. */
-    fun webHost(apiOrigin: Uri): String? {
-        if (apiOrigin.scheme != "https" || apiOrigin.port != -1) return null
-        return when (apiOrigin.host) {
-            "salix.comma.surf" -> PROD
-            "salix-staging.comma.surf", "salix-staging.cue.surf" -> STAGING
-            else -> null
-        }
-    }
-
-    /** The token of a public link of this environment, or null. */
-    fun sharedToken(url: Uri, apiOrigin: Uri): String? {
-        val host = webHost(apiOrigin) ?: return null
+    /** The token of a public link of the server whose web app is at [web], or null; a development server has none. */
+    fun sharedToken(url: Uri, web: String?): String? {
+        val host = web?.let(Uri::parse)?.host ?: return null
         if (!plain(url, host)) return null
         val parts = (url.encodedPath ?: return null).trim('/').split('/')
         if (parts.size != 2 || parts[0] != "a" || !validToken(parts[1])) return null
@@ -121,9 +108,9 @@ object MiniAppLinks {
         return parts[1].takeIf { path == "/a/${parts[1]}" || path == "/a/${parts[1]}/" }
     }
 
-    /** A path either environment claims, even when invalid: it gets a bounded error instead of another environment. */
-    fun isClaimed(url: Uri): Boolean =
-        url.scheme == "https" && url.host in setOf(PROD, STAGING) && (url.path ?: "").startsWith("/a/")
+    /** A link the app is given for one of [servers], even an invalid one: it gets an error, never another server. */
+    fun isClaimed(url: Uri, vararg servers: String?): Boolean =
+        url.scheme == "https" && servers.any { it != null && Uri.parse(it).host == url.host } && (url.path ?: "").startsWith("/a/")
 
     fun validToken(value: String): Boolean =
         value.length == 43 && value.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }

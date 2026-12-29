@@ -393,7 +393,7 @@ class ChatBubblesTest {
     fun `in the dark theme the agent bubble takes the dark message colour`() {
         val agent = prepare(message(2, ChatRole.AGENT, "Hello back")).single()
         val bitmap = drawn(agent)
-        assertEquals(0xFF343538.toInt(), bitmap.getPixel(bubbleLeft(agent) + dp(4f), agent.bubbleTopPx + agent.bubbleHeightPx / 2))
+        assertEquals(0xFF1C1D20.toInt(), bitmap.getPixel(bubbleLeft(agent) + dp(4f), agent.bubbleTopPx + agent.bubbleHeightPx / 2))
         val user = prepare(message(1, ChatRole.USER, "Hello there")).single()
         val userBitmap = drawn(user)
         assertEquals(0xFF3B7CFF.toInt(), userBitmap.getPixel(bubbleLeft(user) + dp(4f), user.bubbleTopPx + user.bubbleHeightPx / 2))

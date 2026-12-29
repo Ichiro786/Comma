@@ -43,6 +43,8 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SettingsPagesTest {
+    @get:org.junit.Rule val solid = surf.comma.android.ui.widget.SolidSurfaces()
+
     private val core = FakeAccountCore()
     private val sessions = FakeSessions().apply { scopes.value = scope(1) }
     // The settings' work runs on the main looper, which the test advances.

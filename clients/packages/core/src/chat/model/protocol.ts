@@ -186,6 +186,40 @@ export function attachTextsToMessage(text: string, texts: readonly AttachedText[
   return composeMessageWithQuotes(composeMessageWithAttachedTexts(body, texts), quotes);
 }
 
+/** A person's reaction to a message of the chat, as the Agent is told of it. */
+export type MessageReaction = {
+  /** The emoji; absent when a reaction was taken back. */
+  emoji?: string | undefined;
+  /** Whose message it is on. */
+  author: "agent" | "user";
+  /** The start of that message's words. */
+  excerpt: string;
+};
+
+/**
+ * Reactions made since the last message, for the Agent alone: they follow the words, and `decodeUserMessage` takes
+ * them off again, so no client shows them and none of them is a message or starts a turn.
+ */
+export function composeMessageWithReactions(
+  text: string,
+  reactions: readonly MessageReaction[]
+) {
+  if (reactions.length === 0) return text;
+  const lines = reactions.map(({ emoji, author, excerpt }) => {
+    // One line, and nothing in it that closes the block.
+    const words = excerpt
+      .replace(/\s+/g, " ")
+      .replace(/[<>]/g, "")
+      .trim()
+      .slice(0, 160);
+    const whose = author === "agent" ? "your message" : "their own message";
+    return emoji
+      ? `- reacted ${emoji.replace(/[<>\s]/g, "").slice(0, 32)} to ${whose}: "${words}"`
+      : `- took back their reaction to ${whose}: "${words}"`;
+  });
+  return `${text}\n\n<user-reminder>\n<message_reactions_context>\nSince their last message the user reacted to messages in this chat. Background only: do not answer or mention it unless it matters.\n${lines.join("\n")}\n</message_reactions_context>\n</user-reminder>`;
+}
+
 export function parseAttachedTextBlocks(text: string): {
   body: string;
   texts: AttachedText[];

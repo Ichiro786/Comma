@@ -22,6 +22,7 @@ import org.json.JSONObject
 import surf.comma.android.auth.AuthGraph
 import surf.comma.android.auth.AuthState
 import surf.comma.android.core.CoreError
+import surf.comma.android.server.Servers
 import surf.comma.android.settings.SettingsGraph
 import java.io.File
 import java.util.UUID
@@ -31,9 +32,9 @@ internal class NearbyDevices private constructor(private val app: Application) :
     private val auth = AuthGraph.get(app)
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val core = AuthGraph.core(app)
-    private val preferences = app.getSharedPreferences("nearby.devices", Context.MODE_PRIVATE)
+    private val preferences = Servers.preferences(app, "nearby.devices")
     // Kept out of Android backup so a second phone cannot inherit the Connect button.
-    val reporterId: String = installationId(File(app.noBackupFilesDir, "nearby-reporter-id"))
+    val reporterId: String = installationId(File(Servers.noBackupFiles(app), "nearby-reporter-id"))
     private val scanner = NearbyScanController(AndroidDeviceScanner(app), work, object : NearbyReportHistory {
         private fun key(target: NearbyReportTarget) = "reports:${target.scope.accountId}:${target.workspaceId}"
         private fun read(target: NearbyReportTarget) = runCatching {

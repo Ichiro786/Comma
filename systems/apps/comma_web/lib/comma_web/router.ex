@@ -89,7 +89,14 @@ defmodule CommaWeb.Router do
   plug(Plug.Parsers,
     parsers: [:urlencoded, :json, {:multipart, length: 11_000_000, read_timeout: 60_000}],
     json_decoder: Jason,
-    pass: ["application/json", "audio/mp4", "application/octet-stream"],
+    pass: [
+      "application/json",
+      "audio/mp4",
+      "application/octet-stream",
+      "image/heic",
+      "image/heif",
+      "image/tiff"
+    ],
     body_reader: {__MODULE__, :cache_body, []}
   )
 
@@ -256,6 +263,22 @@ defmodule CommaWeb.Router do
 
   post "/v1/comma/public/collaborations/task/leave" do
     CommaWeb.CollaborationGuestEndpoints.leave(conn)
+  end
+
+  get "/v1/comma/public/collaborations/task/whiteboard" do
+    CommaWeb.CollaborationGuestEndpoints.get_whiteboard(conn)
+  end
+
+  put "/v1/comma/public/collaborations/task/whiteboard" do
+    CommaWeb.CollaborationGuestEndpoints.put_whiteboard(conn)
+  end
+
+  post "/v1/comma/public/collaborations/task/whiteboard/realtime-ticket" do
+    CommaWeb.CollaborationGuestEndpoints.whiteboard_realtime_ticket(conn)
+  end
+
+  get "/v1/comma/public/collaborations/task/whiteboard/uploads/:name" do
+    CommaWeb.CollaborationGuestEndpoints.whiteboard_upload(conn, name)
   end
 
   defp send_lifecycle_readiness(conn, surface) do
@@ -3020,6 +3043,10 @@ defmodule CommaWeb.Router do
     CommaWeb.StationEndpoints.relay(conn)
   end
 
+  get "/v1/comma/whiteboard-realtime" do
+    CommaWeb.WhiteboardRealtimeSocket.upgrade(conn)
+  end
+
   post "/v1/comma/workspaces/:workspace_id/station-relay", workspace_policy: :operation do
     CommaWeb.StationEndpoints.relay_ticket(conn, workspace_id)
   end
@@ -3311,6 +3338,30 @@ defmodule CommaWeb.Router do
     CommaWeb.MiniAppEndpoints.collaboration_bundle(conn, group_id, task_id, app_id, version)
   end
 
+  get "/v1/comma/collaborations/:group_id/:task_id/whiteboard" do
+    CommaWeb.Whiteboards.collab_show(conn, group_id, task_id)
+  end
+
+  put "/v1/comma/collaborations/:group_id/:task_id/whiteboard" do
+    CommaWeb.Whiteboards.collab_put(conn, group_id, task_id)
+  end
+
+  post "/v1/comma/collaborations/:group_id/:task_id/whiteboard/realtime-ticket" do
+    CommaWeb.Whiteboards.collab_realtime_ticket(conn, group_id, task_id)
+  end
+
+  post "/v1/comma/collaborations/:group_id/:task_id/whiteboard/image-ops" do
+    CommaWeb.Whiteboards.collab_image_op(conn, group_id, task_id)
+  end
+
+  post "/v1/comma/collaborations/:group_id/:task_id/whiteboard/video-export" do
+    CommaWeb.Whiteboards.collab_video_export(conn, group_id, task_id)
+  end
+
+  get "/v1/comma/collaborations/:group_id/:task_id/whiteboard/uploads/:name" do
+    CommaWeb.Whiteboards.collab_upload(conn, group_id, task_id, name)
+  end
+
   get "/v1/comma/workspaces/:workspace_id/cft-swarm-targets", workspace_policy: :operation do
     CommaWeb.SwarmTaskRequestEndpoints.targets(conn, workspace_id)
   end
@@ -3503,6 +3554,21 @@ defmodule CommaWeb.Router do
   post "/v1/comma/workspaces/:workspace_id/whiteboards/:board_id/edit-tasks",
     workspace_policy: :operation do
     CommaWeb.Whiteboards.start_edit_task(conn, workspace_id, board_id)
+  end
+
+  post "/v1/comma/workspaces/:workspace_id/whiteboards/:board_id/image-ops",
+    workspace_policy: :operation do
+    CommaWeb.Whiteboards.run_image_op(conn, workspace_id, board_id)
+  end
+
+  post "/v1/comma/workspaces/:workspace_id/whiteboards/:board_id/video-export",
+    workspace_policy: :operation do
+    CommaWeb.Whiteboards.export_video(conn, workspace_id, board_id)
+  end
+
+  post "/v1/comma/workspaces/:workspace_id/whiteboards/:board_id/media-normalize",
+    workspace_policy: :operation do
+    CommaWeb.Whiteboards.normalize_media(conn, workspace_id, board_id)
   end
 
   get "/v1/comma/workspaces/:workspace_id/coding/sessions/:task_id",
@@ -3864,6 +3930,22 @@ defmodule CommaWeb.Router do
     end)
   end
 
+  post "/v1/comma/workspaces/:workspace_id/model-test",
+    private: %{workspace_capability: :personal_llm_accounts} do
+    conn = put_resp_header(conn, "cache-control", "no-store")
+
+    with_user(conn, fn user, session ->
+      with :ok <- full_workspace_session(session),
+           {:ok, _workspace} <- authorize_workspace_route(conn, user, session, workspace_id),
+           {:ok, result} <- SalixLlm.ConnectionTest.run(conn.body_params) do
+        send_json(conn, 200, result)
+      else
+        {:error, reason} when is_atom(reason) -> comma_error(conn, reason)
+        {:error, _} -> send_error(conn, 502, :model_discovery_unavailable)
+      end
+    end)
+  end
+
   get "/v1/comma/workspaces/:workspace_id/subscription-accounts",
     private: %{workspace_capability: :workspace} do
     with_subscription_accounts(conn, workspace_id, fn workspace ->
@@ -3885,8 +3967,13 @@ defmodule CommaWeb.Router do
 
   post "/v1/comma/workspaces/:workspace_id/subscription-accounts",
     private: %{workspace_capability: :personal_llm_accounts} do
-    with_subscription_accounts(conn, workspace_id, fn %{"salix_tenant_id" => tenant} ->
-      CommaWeb.SubscriptionAccounts.create(tenant, conn.body_params)
+    with_subscription_accounts(conn, workspace_id, fn %{"salix_tenant_id" => tenant} =
+                                                        workspace ->
+      with {:ok, profile} <- CommaWeb.SubscriptionAccounts.create(tenant, conn.body_params) do
+        # Best effort: the Profile is saved, and the member can choose it.
+        _ = CommaWeb.SalixClient.adopt_model_profile(workspace, profile)
+        {:ok, profile}
+      end
     end)
   end
 
@@ -5494,7 +5581,10 @@ defmodule CommaWeb.Router do
                workspace_id
              ),
            {:ok, plugins} <-
-             Comma.Plugins.list(user, session, workspace_id, client: client_capabilities(conn)) do
+             Comma.Plugins.list(user, session, workspace_id,
+               client: client_capabilities(conn),
+               server_setup_needs: &CommaWeb.PluginConnections.server_setup_needs/2
+             ) do
         send_json(conn, 200, %{"data" => plugins})
       else
         {:error, reason} -> comma_error(conn, reason)
@@ -6100,6 +6190,10 @@ defmodule CommaWeb.Router do
 
   delete "/v1/comma/groups/:group_id/whiteboards/:board_id" do
     CommaWeb.Whiteboards.delete(conn, group_id, board_id)
+  end
+
+  post "/v1/comma/groups/:group_id/whiteboards/:board_id/realtime-ticket" do
+    CommaWeb.Whiteboards.realtime_ticket(conn, group_id, board_id)
   end
 
   post "/v1/comma/groups/:group_id/files" do

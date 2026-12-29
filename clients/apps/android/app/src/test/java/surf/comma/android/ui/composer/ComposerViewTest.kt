@@ -3,6 +3,8 @@ package surf.comma.android.ui.composer
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
+import surf.comma.android.media.picker.MediaAccess
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Looper
@@ -31,6 +33,8 @@ import surf.comma.android.R
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
 class ComposerViewTest {
+    @get:org.junit.Rule val solid = surf.comma.android.ui.widget.SolidSurfaces()
+
     @Test fun `a physical keyboard's Tab or Right Arrow goes to its hook while the field has focus`() = withComposer { _, _, composer ->
         var taken = 0
         composer.onAcceptSuggestionKey = { taken++; true }
@@ -88,6 +92,8 @@ class ComposerViewTest {
             controller.setup()
             val root = FrameLayout(activity)
             val composer = ComposerView(activity)
+            // These cover the system picker; the app's own has its test.
+            composer.useSystemPicker = { true }
             composer.attachTo(root)
             activity.setContentView(root)
             val input = descendants(composer).filterIsInstance<EditText>().single()
@@ -320,6 +326,8 @@ class ComposerViewTest {
             controller.setup()
             val root = FrameLayout(activity)
             val composer = ComposerView(activity)
+            // These cover the system picker; the app's own has its test.
+            composer.useSystemPicker = { true }
             composer.attachTo(root)
             activity.setContentView(root)
             val picking = mutableListOf<Boolean>()
@@ -576,9 +584,9 @@ class ComposerViewTest {
         RuntimeEnvironment.setQualifiers("+night")
         withComposer { activity, _, composer ->
             val pill = composer.getChildAt(0) as ComposerPill
-            assertEquals(0xFF303030.toInt(), activity.getColor(R.color.token_composer_bg))
-            assertEquals(0xFF4F4F4F.toInt(), activity.getColor(R.color.token_composer_border))
-            assertEquals(0xFF303030.toInt(), ((pill.background as android.graphics.drawable.InsetDrawable).drawable as android.graphics.drawable.GradientDrawable).color?.defaultColor)
+            assertEquals(0xFF141516.toInt(), activity.getColor(R.color.token_composer_bg))
+            assertEquals(0xFF2E3033.toInt(), activity.getColor(R.color.token_composer_border))
+            assertEquals(0xFF141516.toInt(), ((pill.background as android.graphics.drawable.InsetDrawable).drawable as android.graphics.drawable.GradientDrawable).color?.defaultColor)
         }
     }
 
@@ -954,6 +962,21 @@ class ComposerViewTest {
         assertEquals(8, composer.field.text.getSpanEnd(span))
     }
 
+    @Test fun `without access to the media the app's picker asks, and a no leaves the system picker`() =
+        withComposer { activity, root, composer ->
+            composer.systemPhotoLimit = { 100 }
+            composer.useSystemPicker = { false }
+            byDescription(composer, activity.getString(R.string.composer_attach)).performClick()
+            byDescription(menu(root), activity.getString(R.string.composer_attach_photos)).performClick()
+            val asked = shadowOf(activity).lastRequestedPermission
+            assertEquals(MediaAccess.PERMISSIONS.toList(), asked.requestedPermissions.toList())
+
+            activity.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions,
+                IntArray(asked.requestedPermissions.size) { PackageManager.PERMISSION_DENIED })
+
+            assertEquals(MediaStore.ACTION_PICK_IMAGES, shadowOf(activity).nextStartedActivityForResult.intent.action)
+        }
+
     private fun withComposer(block: (ComponentActivity, FrameLayout, ComposerView) -> Unit) {
         Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
             val activity = controller.get()
@@ -961,6 +984,8 @@ class ComposerViewTest {
             controller.setup()
             val root = FrameLayout(activity)
             val composer = ComposerView(activity)
+            // These cover the system picker; the app's own has its test.
+            composer.useSystemPicker = { true }
             composer.attachTo(root)
             activity.setContentView(root)
             block(activity, root, composer)

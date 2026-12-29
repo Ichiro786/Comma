@@ -77,7 +77,14 @@ defmodule SalixAgent.SubscriptionStore do
       "disabled_models" => record["disabled_models"] || [],
       "priority" => priority(record),
       "connection" => connection,
-      "compatible_runtimes" => compatible_runtimes(connection["protocol"]),
+      "idempotency_key" => record["idempotency_key"] == true,
+      "header_names" => record["header_names"] || [],
+      # A runtime retries on its own, so it cannot use a key that forbids it.
+      "compatible_runtimes" =>
+        if(record["idempotency_key"] == true,
+          do: [],
+          else: compatible_runtimes(connection["protocol"])
+        ),
       "disabled" => record["disabled"] == true,
       "saved" => true,
       "actions" => ["edit_name", "edit_connection", "disable", "delete", "view_usage"]

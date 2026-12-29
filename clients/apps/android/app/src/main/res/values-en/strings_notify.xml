@@ -6,4 +6,11 @@
     <string name="notify_channel_receiving_description">Keeps receiving a reply after you leave the app</string>
     <string name="notify_receiving_title">Receiving a reply</string>
     <string name="notify_reply_public">New reply</string>
+    <string name="notify_channel_requests">Requests</string>
+    <string name="notify_channel_requests_description">When Comma needs an answer or an approval from you</string>
+    <string name="notify_request_public">Waiting for your answer</string>
+    <plurals name="notify_new_replies">
+        <item quantity="one">%1$d new reply</item>
+        <item quantity="other">%1$d new replies</item>
+    </plurals>
 </resources>

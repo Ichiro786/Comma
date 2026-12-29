@@ -75,6 +75,42 @@ class LiveTimelineTest {
         assertEquals(sending.turnId, confirmed.turnId)
     }
 
+    private fun quoting(seq: Long, words: String, quote: String, requestId: String? = null): TimelineEntry {
+        val json = JSONObject().put("message_id", "msg_$seq").put("seq", seq).put("actor_type", "user").put("created_at", seq)
+            .put("content", JSONArray().put(text(words))).apply { requestId?.let { put("client_request_id", it) } }
+        val shown = display(json, JSONObject().put("body", words).put("quotes", JSONArray().put(quote)))!!
+        return TimelineEntry.Message(shown.clientRequestId?.let { "r:$it" } ?: "m:msg_$seq", shown)
+    }
+
+    @Test fun `a quoted message becomes a pill over the reply that goes to it`() {
+        val asked = canonical(1, "user", text("When does it leave?"))
+        val said = canonical(2, "agent", text("The **last** ferry leaves at 18:40."))
+        val rows = mapConversation(state(asked, said, quoting(3, "Book it", "The last ferry leaves at 18:40.", "req-3"))).rows
+        assertEquals("Book it", rows.last().text)
+        assertEquals("The last ferry leaves at 18:40.", rows.last().replyPreviewText)
+        assertEquals("m:msg_2", rows.last().replyPreviewTargetKey)
+        assertTrue(rows.last().replyPreviewQuotes)
+
+        // While it is on its way it looks the same, on the same row.
+        val sending = TimelineEntry.Pending("r:req-3", PendingMessage("req-3", "> The last ferry leaves at 18:40.\n\nBook it", emptyList(),
+            null, 5, PendingStatus.SENDING, quote = "The last ferry leaves at 18:40.", words = "Book it"))
+        val before = mapConversation(state(asked, said, sending)).rows.first { it.id == rows.last().id }
+        assertEquals("Book it", before.text)
+        assertEquals("m:msg_2", before.replyPreviewTargetKey)
+    }
+
+    @Test fun `a quote of a message that is not loaded stays in the message`() {
+        val rows = mapConversation(state(canonical(2, "agent", text("Something else entirely.")),
+            quoting(3, "Book it", "The last ferry leaves at 18:40."))).rows
+        assertTrue(rows.any { "The last ferry leaves" in it.text && it.replyPreviewText == null })
+    }
+
+    @Test fun `a reaction stands at the foot of its message's words`() {
+        val rows = mapConversation(state(canonical(1, "user", text("hello")), canonical(2, "agent", text("hi"))),
+            reactions = mapOf("msg_2" to "👍")).rows
+        assertEquals(listOf(null, "👍"), rows.map { it.reaction })
+    }
+
     private val question get() = canonical(1, "user", text("q"), requestId = "req-1")
     private val active = ParticipantStatus("ptp_1", "active", "is searching the web", null, null, null)
 

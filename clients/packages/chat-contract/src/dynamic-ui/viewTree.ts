@@ -2,11 +2,11 @@
  * Declarative Generative UI view tree contract, pure bounded expression
  * evaluator, condition matcher, and state action reducer.
  *
- * React's native renderer (`DeclarativeUiView.tsx`) imports it. Two copies
+ * React's native renderer (`DeclarativeUiView.tsx`) imports it. Three copies
  * follow it and must change with it: the frame runtime (`runtime.ts`, whose
  * bootstrap is serialized into the frame and cannot import), which draws every
- * view on iOS and Android, and the Pion renderer
- * (`comma_app/src/dynamic_ui_view.pion`).
+ * view on iOS; Android's native renderer (`dynamicui/ViewTree.kt`); and the
+ * Pion renderer (`comma_app/src/dynamic_ui_view.pion`).
  * Zero `eval`, zero DOM dependency, fully deterministic.
  */
 

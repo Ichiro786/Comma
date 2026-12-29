@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import surf.comma.android.R
+import surf.comma.android.server.Servers
 import surf.comma.android.tasks.list.FlowLayout
 import surf.comma.android.tasks.tools.ToolPage
 import surf.comma.android.ui.kit.ActivityIndicator
@@ -47,9 +48,11 @@ import surf.comma.android.workspace.WorkspaceCalls
 internal class NewTaskSheet(
     activity: ComponentActivity,
     private val calls: WorkspaceCalls,
+    /** The instructions it opens with, such as a Router's draft. */
+    private val initialPrompt: String = "",
     private val opened: (String) -> Unit,
 ) : CommaSheet(activity, null, Detent.MEDIUM) {
-    private val choicePrefs = activity.getSharedPreferences(NewTaskChoiceStore.STORAGE_KEY, android.content.Context.MODE_PRIVATE)
+    private val choicePrefs = Servers.preferences(activity, NewTaskChoiceStore.STORAGE_KEY)
     private val form = NewTaskForm(
         calls,
         NewTaskForm.Labels(
@@ -154,6 +157,7 @@ internal class NewTaskSheet(
         }
         header.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> clearCutouts() }
         form.onChange = ::render
+        if (initialPrompt.isNotEmpty()) editor.setText(initialPrompt)
         jobs += activity.lifecycleScope.launch {
             calls.subscribe(JSONObject().put("topic", "models").put("prefer", calls.workspaceId)) { it as? JSONObject }.collect { form.modelsChanged(it) }
         }

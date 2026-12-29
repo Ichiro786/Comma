@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -60,6 +61,8 @@ class ConversationListController(
     )
 
     val backCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) = motion.backProgressed(backEvent.progress)
+        override fun handleOnBackCancelled() = motion.backCancelled()
         override fun handleOnBackPressed() = close()
     }
 

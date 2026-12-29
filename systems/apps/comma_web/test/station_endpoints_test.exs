@@ -896,6 +896,20 @@ defmodule CommaWeb.StationEndpointsTest do
     assert again["device_id"] == rec["device_id"]
   end
 
+  # A self-hosted server sits behind a proxy: its command names the configured origin, not the
+  # address the request arrived at.
+  test "the install command names the configured public origin", ctx do
+    assert %{status: 200, body: %{"command" => command, "token" => token}} =
+             post(
+               ctx,
+               ctx.session,
+               "/v1/comma/workspaces/#{ctx.workspace.id}/stations/enrollments",
+               %{}
+             )
+
+    assert command == "curl -fsSL #{@origin}/stations/install.sh | sh -s -- #{token}"
+  end
+
   test "enrollment over HTTP is single use and checks the station's proof", ctx do
     assert %{status: 401} =
              post(ctx, nil, "/v1/comma/workspaces/#{ctx.workspace.id}/stations/enrollments", %{})

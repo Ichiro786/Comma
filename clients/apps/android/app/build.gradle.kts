@@ -136,6 +136,9 @@ plugins {
 
 val localProperties = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties"))
     .asText.map { Properties().apply { load(it.reader()) } }.orElse(Properties())
+// The web apps whose links the app opens.
+val stagingWebHost = "app-staging.comma.surf"
+val prodWebHost = "app.comma.surf"
 // Emulator -> host loopback. For a phone, use adb reverse tcp:8787 tcp:8787 with
 // -Pcomma.devBaseUrl=http://127.0.0.1:8787, or supply a reachable LAN URL.
 val devBaseUrl = providers.gradleProperty("comma.devBaseUrl")
@@ -263,13 +266,13 @@ android {
             dimension = "environment"
             applicationIdSuffix = ".staging"
             resValue("string", "app_name", "Comma Staging")
-            manifestPlaceholders["miniAppLinkHost"] = "app-staging.comma.surf"
+            manifestPlaceholders["miniAppLinkHost"] = stagingWebHost
             manifestPlaceholders["appUrlScheme"] = "comma-staging"
         }
         create("prod") {
             dimension = "environment"
             resValue("string", "app_name", "Comma")
-            manifestPlaceholders["miniAppLinkHost"] = "app.comma.surf"
+            manifestPlaceholders["miniAppLinkHost"] = prodWebHost
             manifestPlaceholders["appUrlScheme"] = "comma"
         }
     }
@@ -371,19 +374,23 @@ val bundleCore = tasks.register<BundleCore>("bundleCore") {
 androidComponents.onVariants { variant ->
     if (withClientCore) variant.sources.assets?.addGeneratedSourceDirectory(bundleCore, BundleCore::assets)
 }
-// Each environment's URL scheme (as its appUrlScheme placeholder) and backend.
+// Each environment's URL scheme (as its appUrlScheme placeholder), backend and web app. These are the only addresses
+// built into the app; `Servers` hands them, or the server the person chose, to everything that makes a request.
+class Endpoints(val urlScheme: String, val api: Provider<String>, val web: String)
 val flavorEndpoints = mapOf(
-    "dev" to ("comma-dev" to devBaseUrl),
-    "staging" to ("comma-staging" to providers.provider { "https://salix-staging.cue.surf" }),
-    "prod" to ("comma" to providers.provider { "https://salix.comma.surf" }),
+    "dev" to Endpoints("comma-dev", devBaseUrl, ""),
+    "staging" to Endpoints("comma-staging", providers.provider { "https://salix-staging.cue.surf" }, "https://$stagingWebHost"),
+    "prod" to Endpoints("comma", providers.provider { "https://salix.comma.surf" }, "https://$prodWebHost"),
 )
+// What Settings > Server offers for a server of the person's own; -Pcomma.suggestedServer=https://comma.example.com.
+val suggestedServer = providers.gradleProperty("comma.suggestedServer").orElse("")
 // Sync traffic counters in logcat (no ids, text or credentials); on in debug and internal only.
 val syncDiagnosticsBuildTypes = setOf("debug", "internal")
 androidComponents.onVariants { variant ->
     val flavor = variant.flavorName.orEmpty()
     val buildType = variant.buildType.orEmpty()
     val debuggable = android.buildTypes.getByName(buildType).isDebuggable
-    val (urlScheme, backendBaseUrl) = flavorEndpoints.getValue(flavor)
+    val endpoints = flavorEndpoints.getValue(flavor)
     val taskName = "generate${variant.name.replaceFirstChar { it.uppercase() }}FixedBuildConfig"
     val taskProvider = tasks.register<GenerateBuildConfigTask>(taskName) {
         booleans.put("DEBUG", debuggable)
@@ -391,8 +398,10 @@ androidComponents.onVariants { variant ->
         strings.put("APPLICATION_ID", variant.applicationId)
         strings.put("BUILD_TYPE", buildType)
         strings.put("FLAVOR", flavor)
-        strings.put("APP_URL_SCHEME", urlScheme)
-        strings.put("BACKEND_BASE_URL", backendBaseUrl)
+        strings.put("APP_URL_SCHEME", endpoints.urlScheme)
+        strings.put("BACKEND_BASE_URL", endpoints.api)
+        strings.put("WEB_BASE_URL", endpoints.web)
+        strings.put("SUGGESTED_SERVER", suggestedServer)
     }
     variant.sources.java?.addGeneratedSourceDirectory(taskProvider, GenerateBuildConfigTask::outputDir)
 }

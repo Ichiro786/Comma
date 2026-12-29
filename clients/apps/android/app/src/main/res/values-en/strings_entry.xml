@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_compose">New message</string>
+    <string name="share_in_nothing">Nothing here can be added to Comma</string>
+</resources>

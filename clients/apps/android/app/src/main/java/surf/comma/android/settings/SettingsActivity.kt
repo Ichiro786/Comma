@@ -3,7 +3,6 @@ package surf.comma.android.settings
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -13,7 +12,9 @@ import kotlinx.coroutines.launch
 import surf.comma.android.auth.AuthGraph
 import surf.comma.android.chat.live.ChatRoute
 import surf.comma.android.chat.live.routeFor
+import surf.comma.android.settings.desktop.ModelsPage
 import surf.comma.android.settings.devices.DeviceSetupOffer
+import surf.comma.android.ui.widget.Notice
 
 /**
  * The settings pages on their own, for the ways in from outside the tabs: setting up a Comma device a
@@ -29,7 +30,7 @@ internal class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
-        settings = SettingsHost(this, embedded = false, toast = { text, _ -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show() }) {
+        settings = SettingsHost(this, embedded = false, toast = { text, _ -> Notice.show(this, text) }) {
             leave()
         }
         setContentView(settings.host)
@@ -41,6 +42,7 @@ internal class SettingsActivity : ComponentActivity() {
         if (keys.isNullOrEmpty()) {
             // A setup offer opens over the root, so back from it returns to Settings rather than leaving.
             settings.open(RootPage(settings))
+            if (intent.getBooleanExtra(EXTRA_MODELS, false)) settings.open(ModelsPage(settings))
             DeviceSetupOffer.parse(intent.getStringExtra(EXTRA_SETUP_OFFER))?.let { settings.open(AddDevicePage(settings, it)) }
             // A debug build's way straight to one screen for a measured run (adb `am start` with these extras).
             if (surf.comma.android.BuildConfig.DEBUG) intent.getStringExtra("commaOpenScreenDevice")?.let { device ->
@@ -101,11 +103,17 @@ internal class SettingsActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_SETUP_OFFER = "settings.setup_offer"
+        private const val EXTRA_MODELS = "settings.models"
         private const val STATE_PAGES = "settings.pages"
         private val RESTORABLE = setOf(RootPage.KEY, ProfilePage.KEY, DevicesPage.KEY, LicensesPage.KEY, DebugPage.KEY)
 
         fun start(activity: Activity) {
             activity.startActivity(Intent(activity, SettingsActivity::class.java))
+        }
+
+        /** Settings with the model accounts open. */
+        fun startModels(activity: Activity) {
+            activity.startActivity(Intent(activity, SettingsActivity::class.java).putExtra(EXTRA_MODELS, true))
         }
 
         fun startAddDevice(activity: Activity, offer: DeviceSetupOffer) {

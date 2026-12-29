@@ -51,7 +51,7 @@ const httpsPage = lazySchema(() =>
     .catch(undefined)
 );
 
-/** A request as the server projects it; one the app cannot draw is left out. */
+/** An OAuth request as the server projects it; one that does not read is shown as an unknown request. */
 const requestSchema = lazySchema(() =>
   z.object({
     id: z.string().min(1).max(512),
@@ -203,6 +203,23 @@ const browserControlSchema = lazySchema(() =>
   })
 );
 
+/**
+ * Enough of any request to say that one waits: a type this build does not know, or a payload it cannot read. A status
+ * it does not know reads as waiting.
+ */
+const unknownSchema = lazySchema(() =>
+  z.object({
+    ...requestBase(),
+    status: z
+      .enum(["pending", "completed", "expired", "cancelled", "failed"])
+      .catch("pending"),
+    expires_at: z.number().int().nullish().catch(null),
+    created_at: z.number().int().nullish().catch(null),
+    source_message_id: z.string().max(512).nullish().catch(null),
+    type: z.string().min(1).max(128),
+  })
+);
+
 const snapshotSchema = lazySchema(() =>
   z.object({ data: z.array(z.unknown()).max(500) })
 );
@@ -336,7 +353,7 @@ function decode(raw: unknown): AgentRequest | undefined {
     };
   }
   const parsed = requestSchema.safeParse(raw);
-  if (!parsed.success) return undefined;
+  if (!parsed.success) return decodeUnknown(raw);
   const r = parsed.data;
   return {
     id: r.id,
@@ -358,6 +375,23 @@ function decode(raw: unknown): AgentRequest | undefined {
       ...(r.oauth.label ? { label: r.oauth.label } : {}),
       ...(r.oauth.input ? { input: decodeInput(r.oauth.input) } : {}),
     },
+  };
+}
+
+function decodeUnknown(raw: unknown): AgentRequest | undefined {
+  const unknown = unknownSchema.safeParse(raw);
+  // Without an id and a type there is no request to show.
+  if (!unknown.success) return undefined;
+  const r = unknown.data;
+  return {
+    id: r.id,
+    type: "unknown",
+    outcome: null,
+    requestType: r.type,
+    status: r.status,
+    expiresAt: r.expires_at == null ? null : r.expires_at * 1000,
+    createdAt: r.created_at == null ? null : r.created_at * 1000,
+    sourceMessageId: r.source_message_id ?? null,
   };
 }
 

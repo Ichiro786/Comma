@@ -10,11 +10,12 @@ defmodule SalixLlm.Http do
   alias SalixVerifiedKernel.Provider, as: Kernel
   alias SystemsRuntime.NetworkGuard
 
-  def post(%{transport: transport}, url, opts) when is_function(transport, 2),
-    do: transport.(url, opts)
+  def post(%{transport: transport} = cfg, url, opts) when is_function(transport, 2),
+    do: transport.(url, idempotent(cfg, opts))
 
   def post(cfg, url, opts) do
     assert_public_egress!(cfg, url)
+    opts = idempotent(cfg, opts)
     opts = env_proxy(url, opts)
     # A provider answers where it answered: never a redirect elsewhere,
     # whatever a caller's opts say.
@@ -24,6 +25,25 @@ defmodule SalixLlm.Http do
     error in ArgumentError ->
       if opts[:into], do: {:error, error, nil}, else: {:error, error}
   end
+
+  # One key for each request sent, and no retry by the HTTP client: a provider
+  # that charges a request again must not receive it again.
+  defp idempotent(%{idempotency_key: true}, opts) do
+    header = {"idempotency-key", SystemsRuntime.Proc.uuid()}
+
+    opts
+    |> Keyword.update(:headers, [header], &(Enum.to_list(&1) ++ [header]))
+    |> Keyword.put(:retry, false)
+  end
+
+  defp idempotent(_cfg, opts), do: opts
+
+  # A failure of such a request is final: neither the round nor the activation
+  # sends it again. The member can.
+  defp final(%{idempotency_key: true}, {:error, %{} = meta}),
+    do: {:error, Map.merge(meta, %{"retryable" => false, "no_retry" => true})}
+
+  defp final(_cfg, result), do: result
 
   # A provider endpoint is a public destination, resolved: a tenant-configured
   # URL neither names nor resolves into loopback, RFC1918 or the metadata
@@ -161,30 +181,33 @@ defmodule SalixLlm.Http do
 
     observer = if observe?, do: ProviderConfig.before_send(opts)
 
-    with :ok <- observe(observer, body) do
-      case complete_once(protocol, cfg, body, url, headers, mode, opts, retry, redirect) do
-        {:error, %{"reason" => "thinking_signature_invalid"}} = error ->
-          retry_complete_without_replayed_thinking(
-            protocol,
-            cfg,
-            messages,
-            tools,
-            mode,
-            url,
-            headers,
-            observer,
-            opts,
-            redirect,
-            error
-          )
+    result =
+      with :ok <- observe(observer, body) do
+        case complete_once(protocol, cfg, body, url, headers, mode, opts, retry, redirect) do
+          {:error, %{"reason" => "thinking_signature_invalid"}} = error ->
+            retry_complete_without_replayed_thinking(
+              protocol,
+              cfg,
+              messages,
+              tools,
+              mode,
+              url,
+              headers,
+              observer,
+              opts,
+              redirect,
+              error
+            )
 
-        result ->
-          result
+          result ->
+            result
+        end
+      else
+        {:error, reason} ->
+          Kernel.call(:configuration_error, {protocol, Error.preview(reason)})
       end
-    else
-      {:error, reason} ->
-        Kernel.call(:configuration_error, {protocol, Error.preview(reason)})
-    end
+
+    final(cfg, result)
   end
 
   defp complete_once(protocol, cfg, body, url, headers, mode, opts, retry, redirect) do
@@ -271,9 +294,15 @@ defmodule SalixLlm.Http do
     body = Kernel.body(protocol, cfg, messages, tools, "stream")
     endpoint = Kernel.endpoint(protocol, cfg, "stream")
     callbacks = {on_delta, ProviderConfig.tool_delta(opts), ProviderConfig.reasoning_delta(opts)}
-    attempts = Kernel.call(:stream_attempts, {protocol, is_function(cfg.transport, 2)})
 
-    case stream(protocol, cfg, body, endpoint, callbacks, attempts, transport_opts) do
+    attempts =
+      if cfg[:idempotency_key],
+        do: 1,
+        else: Kernel.call(:stream_attempts, {protocol, is_function(cfg.transport, 2)})
+
+    result = stream(protocol, cfg, body, endpoint, callbacks, attempts, transport_opts)
+
+    case result do
       {:error, %{"reason" => "thinking_signature_invalid"}} = error ->
         retry_stream_without_replayed_thinking(
           protocol,
@@ -290,6 +319,7 @@ defmodule SalixLlm.Http do
       result ->
         result
     end
+    |> then(&final(cfg, &1))
   end
 
   defp retry_stream_without_replayed_thinking(

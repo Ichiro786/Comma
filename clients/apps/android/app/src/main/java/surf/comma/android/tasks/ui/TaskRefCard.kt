@@ -2,9 +2,6 @@ package surf.comma.android.tasks.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
@@ -21,6 +18,7 @@ import surf.comma.android.chat.model.ChatMessage
 import surf.comma.android.chat.render.ChatCardHeights
 import surf.comma.android.tasks.TaskStatusBucket
 import surf.comma.android.tasks.TaskSummary
+import surf.comma.android.ui.widget.AgentCardSurface
 import surf.comma.android.ui.theme.DesignMotion
 import surf.comma.android.ui.theme.DesignSpring
 import surf.comma.android.ui.theme.DesignTypography
@@ -131,13 +129,6 @@ class TaskRefCardView(context: Context, private val theme: TaskTheme = TaskTheme
         includeFontPadding = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.bgSecondary }
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = theme.hairlinePx
-        color = theme.borderPrimary
-    }
-    private val bounds = RectF()
     private val pressX = DesignSpring(this, DynamicAnimation.SCALE_X, DesignMotion.springScale)
     private val pressY = DesignSpring(this, DynamicAnimation.SCALE_Y, DesignMotion.springScale)
 
@@ -159,7 +150,7 @@ class TaskRefCardView(context: Context, private val theme: TaskTheme = TaskTheme
     val glyphBucket: TaskStatusBucket? get() = icon.bucket
 
     init {
-        setWillNotDraw(false)
+        AgentCardSurface.on(this)
         isFocusable = true
         addView(icon)
         addView(title)
@@ -223,13 +214,6 @@ class TaskRefCardView(context: Context, private val theme: TaskTheme = TaskTheme
 
     /** Where the status line's text sits, so punctuation after the card can line up with it. */
     val metaBaseline: Int get() = meta.top + meta.baseline
-
-    override fun onDraw(canvas: Canvas) {
-        val inset = theme.hairlinePx / 2f
-        bounds.set(inset, inset, width - inset, height - inset)
-        canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, fill)
-        canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, stroke)
-    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {

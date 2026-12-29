@@ -33,6 +33,8 @@ import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import surf.comma.android.R
+import surf.comma.android.server.ServerActivity
+import surf.comma.android.server.Servers
 import surf.comma.android.ui.connection.ConnectionColumn
 import surf.comma.android.ui.connection.ConnectionErrorController
 import surf.comma.android.ui.connection.ConnectionErrorView
@@ -118,7 +120,7 @@ class AuthActivity : ComponentActivity() {
                     connectionError.sessionRetryFinished()
                 }
             }
-        })
+        }, cause = AuthGraph::failure)
         errorPage.onRetry = connectionError::retry
         errorPage.onSwitchAccount = { AuthGraph.scope.launch { repository.switchToAnotherAccount() } }
         val root = FrameLayout(this).apply {
@@ -191,6 +193,13 @@ class AuthActivity : ComponentActivity() {
             isVisible = false
         }
         addView(keptAccounts, params(24))
+        // An account belongs to one server, so the server is part of signing in.
+        addView(textButton(R.string.server_title).apply {
+            id = R.id.auth_server
+            text = getString(R.string.server_entry, Servers.current(context).host)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setOnClickListener { ServerActivity.start(context) }
+        }, params(12))
     }
 
     /** "Continue as …" for each account still signed in here; going back to one needs no sign-in. */
@@ -718,7 +727,8 @@ class AuthActivity : ComponentActivity() {
         AuthProblem.STORAGE -> R.string.auth_storage_error
         AuthProblem.NO_WORKSPACE -> R.string.auth_no_workspace
         AuthProblem.ACCOUNT_DISABLED -> R.string.auth_account_disabled
-        AuthProblem.GOOGLE_NOT_CONFIGURED -> R.string.auth_google_not_configured
+        AuthProblem.GOOGLE_NOT_CONFIGURED ->
+            if (Servers.current(this).custom) R.string.server_google_missing else R.string.auth_google_not_configured
         AuthProblem.GOOGLE_NO_ACCOUNT -> R.string.auth_google_no_account
         AuthProblem.GOOGLE_UNAVAILABLE -> R.string.auth_google_unavailable
         AuthProblem.GOOGLE_REJECTED -> R.string.auth_google_rejected

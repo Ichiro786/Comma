@@ -1,7 +1,6 @@
 package surf.comma.android.tasks.pages
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -14,6 +13,7 @@ import surf.comma.android.tasks.data.ServerTaskRepository
 import surf.comma.android.tasks.data.TaskDataState
 import surf.comma.android.tasks.data.TaskGraph
 import surf.comma.android.tasks.ui.TaskListView
+import surf.comma.android.ui.widget.Notice
 
 /**
  * Every task in the workspace, from the shared task data layer: grouped by status in the group's
@@ -193,7 +193,7 @@ class TaskListActivity : ComponentActivity() {
             // archived card does not flash back while the state flow catches up.
             render(repository.state.value)
             list.archiveFinished(taskId)
-            archiveNotice(result)?.let { Toast.makeText(this@TaskListActivity, it, Toast.LENGTH_SHORT).show() }
+            archiveNotice(result)?.let { Notice.show(this@TaskListActivity, it) }
         }
     }
 
