@@ -356,7 +356,7 @@ defmodule SalixVerifiedKernel.Session.Loop do
         "I stopped because your own subscription that serves this assistant's model has reached its usage limit. It resets on its own: send your message again after that, or choose another model in Settings > Model & API now."
 
       "model_unavailable" ->
-        "I stopped because the model chosen for this assistant cannot be used right now. Choose another model in Settings > Model & API, or enable an account there that serves this one (when only an API key serves it, also turn on Allow pay-per-use), then send your message again."
+        "I stopped because no model can serve this assistant right now. Choose another model in Settings > Model & API, add a model profile there, or enable an account that serves this one (when only an API key serves it, also turn on Allow pay-per-use), then send your message again."
 
       reason when reason in ["account_inactive", "missing_account"] ->
         "Billing is unavailable for this request. Ask your workspace administrator to check the billing account, then try again."

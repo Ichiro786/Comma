@@ -270,6 +270,11 @@ defmodule SalixAgent.StandingMemory.Consolidator do
 
               {:ok, :ineligible}
 
+            # No model is set up: the same pass would fail every time until
+            # the member adds one, and a later turn starts a new pass.
+            {:error, {:llm_error, %{"no_model" => true}}} ->
+              {:ok, :ineligible}
+
             {:error, {:llm_error, {:billing_unavailable, _} = refusal}} = error ->
               # A billing denial (no credits, a model outside the plan) is
               # terminal for this pass: retrying cannot change it.

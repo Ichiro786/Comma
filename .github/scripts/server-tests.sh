@@ -11,6 +11,8 @@ MIX_ENV=test mix ecto.migrate --quiet
 MIX_ENV=test mix test \
   apps/salix_llm/test \
   apps/salix_agent/test/no_instance_model_test.exs \
+  apps/salix_agent/test/standing_memory_test.exs \
+  apps/salix_agent/test/guard_failure_reply_test.exs \
   apps/salix_store/test/config_json_test.exs \
   apps/salix_web/test/oauth_flow_test.exs \
   apps/salix_web/test/oauth_app_source_credentials_test.exs \

@@ -59,7 +59,8 @@ test("a new Workspace with no model key asks for a model profile", async ({
   await openFloatingRouter(page);
   await page.getByRole("textbox", { name: "AI prompt" }).fill("Hello without a model");
   await page.getByRole("button", { name: /^Send(?: message)?$/ }).click();
-  await expect(page.getByText("This model can’t be used right now")).toBeVisible();
+  // The assistant answers in the chat with what to do.
+  await expect(page.getByText(/add a model profile there/).first()).toBeVisible();
   await shot(page, "chat-no-model");
 
   await page.goto("/#/settings?category=models");
@@ -75,7 +76,7 @@ test("a new Workspace with no model key asks for a model profile", async ({
   await expect(
     page.getByRole("switch", { name: "Send Idempotency-Key" })
   ).toBeChecked();
-  await page.getByLabel("API key").fill("dummy-key-not-a-real-one");
+  await page.getByLabel("API key", { exact: true }).fill("dummy-key-not-a-real-one");
   await shot(page, "quotum-preset");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByRole("button", { name: "Connect", exact: true })).toHaveCount(
